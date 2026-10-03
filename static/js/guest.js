@@ -352,10 +352,13 @@
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       await pc.setLocalDescription(await pc.createOffer());
       await waitForIceGathering(pc);
+      // Some browsers report the mic's own delay; the host shows it in its delay estimate.
+      const reportedLatency = stream.getAudioTracks()[0].getSettings().latency;
       const data = await api("POST", "/api/mic/offer", {
         song_id: song.id,
         owner_token: songTokens[song.id],
         sdp: pc.localDescription.sdp,
+        capture_latency_ms: typeof reportedLatency === "number" ? Math.round(reportedLatency * 1000) : null,
       });
       await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
 

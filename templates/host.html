@@ -81,6 +81,15 @@
         <span class="small mic-volume-label" id="micVolumeLabel">100%</span>
         <button type="button" class="btn btn-sm btn-outline-light" id="micMuteButton">Mute</button>
       </div>
+      <div id="micDelay" class="mic-delay mt-2 d-none">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <span class="text-nowrap" title="Estimated from connection statistics">Delay <strong id="micDelayEstimate">…</strong></span>
+          <button type="button" class="btn btn-sm btn-control text-nowrap" id="micMeasureButton"
+                  title="Plays 3 beeps. Hold the singer's phone near the speakers.">⏱ Measure</button>
+        </div>
+        <div class="small text-secondary" id="micDelayBreakdown"></div>
+        <div class="small" id="micDelayResult">Measure plays 3 beeps: hold the singer's phone near the speakers.</div>
+      </div>
       <button type="button" class="btn btn-sm btn-control mt-2" id="micEffectsButton" data-bs-toggle="offcanvas" data-bs-target="#micEffects">
         🎛 Effects: <span id="micEffectsSummary">Natural</span>
       </button>

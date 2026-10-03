@@ -318,6 +318,8 @@ class MicOfferRequest(BaseModel):
     song_id: str = Field(pattern=SONG_ID_PATTERN)
     owner_token: str = Field(pattern=TOKEN_PATTERN)
     sdp: str = Field(min_length=1, max_length=MAX_SDP_LENGTH)
+    # The phone's own microphone delay, if its browser reports one (shown on the host).
+    capture_latency_ms: float | None = Field(default=None, ge=0, le=2000)
 
 
 class MicAnswerRequest(BaseModel):
@@ -472,6 +474,7 @@ async def mic_offer(body: MicOfferRequest):
             "song_id": body.song_id,
             "singer": singer,
             "sdp": body.sdp,
+            "capture_latency_ms": body.capture_latency_ms,
         })
         if not delivered:
             return JSONResponse({"detail": "The host screen isn't connected right now."}, status_code=503)

@@ -704,6 +704,29 @@ body {
   border-color: var(--k-pink);
 }
 
+.mic-delay {
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mic-delay strong,
+#micDelayResult {
+  font-variant-numeric: tabular-nums;
+}
+
+.mic-delay [data-quality="good"] {
+  color: var(--k-green);
+}
+
+.mic-delay [data-quality="ok"] {
+  color: var(--k-yellow);
+}
+
+.mic-delay [data-quality="bad"] {
+  color: var(--k-pink);
+}
+
 .mic-volume-label {
   min-width: 2.8em;
   text-align: right;

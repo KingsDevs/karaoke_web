@@ -247,6 +247,15 @@ In HTTPS mode, plain `http://` links no longer work. Use the `https://` link fro
 3. The host sidebar shows **🎤 *Name* is live**, a **volume slider (0–300%)** and a **Mute** button. The singer's phone shows **● LIVE** and a level meter.
 4. The mic closes automatically when the song ends or is skipped, when the singer taps **Stop mic**, or when the host turns the switch off.
 
+### Measuring the delay
+
+While a singer's mic is live, the host sidebar shows two delay readings. Each is colored by quality: green under 80 ms, yellow under 150 ms, pink above that.
+
+- **Delay ≈ N ms (estimate).** This updates every second from the browser's connection statistics and shows a breakdown: the phone mic (if the phone reports it), audio packets, network, jitter buffer and this computer's audio output. It costs nothing, but it **can't see Bluetooth or TV delay**.
+- **⏱ Measure (real test).** This plays 3 short beeps through the speakers. The singer's phone mic picks them up, and the host times how long each beep takes to come back. Both timestamps come from the host's own audio clock, so the result is the full delay a singer hears, including Bluetooth/TV, the phone, Wi-Fi and buffering. Hold the phone near the speakers and keep the room quiet. The video pauses and the mic is muted for about 5 seconds, then both resume.
+
+Use **Measure** to compare setups, for example the laptop's speakers vs. a Bluetooth speaker, or 2.4 GHz vs. 5 GHz Wi-Fi.
+
 ### Mic effects
 
 Click **🎛 Effects** in the host sidebar to open the effects panel. The video stays visible, so you can adjust while someone sings:

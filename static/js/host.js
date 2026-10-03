@@ -542,6 +542,7 @@
     micStatus.textContent = text;
     micStatus.dataset.state = stateName;
     micControls.classList.toggle("d-none", !micSession);
+    micDelay.classList.toggle("d-none", !micSession);
   }
 
   function closeMic() {
@@ -568,8 +569,17 @@
 
     closeMic(); // one mic at a time; a new request (e.g. after a reconnect) replaces the old one
     const pc = new RTCPeerConnection({ iceServers: [] });
-    const session = { songId: message.song_id, singer: message.singer, pc, audio: null, source: null };
+    const session = {
+      songId: message.song_id,
+      singer: message.singer,
+      pc,
+      audio: null,
+      source: null,
+      captureLatencyMs: message.capture_latency_ms, // reported by the phone, may be null
+      lastJitter: null, // previous jitter-buffer stats, to measure recent buffering
+    };
     micSession = session;
+    resetDelayDisplay();
 
     pc.ontrack = (event) => {
       const stream = event.streams[0] || new MediaStream([event.track]);
@@ -607,6 +617,165 @@
       reply({ error: "The host screen couldn't connect your mic." });
     }
   }
+
+  // ----- Mic delay: live estimate + "Measure" beep test -----
+
+  const micDelay = document.getElementById("micDelay");
+  const micDelayEstimate = document.getElementById("micDelayEstimate");
+  const micDelayBreakdown = document.getElementById("micDelayBreakdown");
+  const micDelayResult = document.getElementById("micDelayResult");
+  const micMeasureButton = document.getElementById("micMeasureButton");
+  const OPUS_FRAME_MS = 20; // the phone sends audio in 20 ms packets
+  const BEEP_HZ = 2000;
+  const BEEP_COUNT = 3;
+  let detector = null; // AudioWorkletNode that timestamps incoming mic audio
+  let measuring = false;
+
+  function resetDelayDisplay() {
+    micDelayEstimate.textContent = "…";
+    micDelayBreakdown.textContent = "";
+    micDelayResult.textContent = "Measure plays 3 beeps: hold the singer's phone near the speakers.";
+    micDelayResult.dataset.quality = "";
+  }
+
+  function delayQuality(ms) {
+    return ms < 80 ? "good" : ms < 150 ? "ok" : "bad";
+  }
+
+  /**
+   * Live estimate from the browser's WebRTC statistics:
+   * phone mic (if reported) + packet size + network (half the round trip)
+   * + jitter buffer + this computer's audio output.
+   * It can't see Bluetooth or TV delay; the Measure test can.
+   */
+  async function updateDelayEstimate() {
+    const session = micSession;
+    if (!session || session.pc.connectionState !== "connected" || !audioCtx) return;
+    const stats = await session.pc.getStats();
+    let pair = null;
+    let inbound = null;
+    stats.forEach((report) => {
+      if (report.type === "transport" && report.selectedCandidatePairId) pair = stats.get(report.selectedCandidatePairId);
+      if (report.type === "inbound-rtp" && report.kind === "audio") inbound = report;
+    });
+    if (!pair) stats.forEach((report) => {
+      if (report.type === "candidate-pair" && report.nominated && report.state === "succeeded") pair = report;
+    });
+    if (micSession !== session) return;
+
+    const parts = [];
+    if (session.captureLatencyMs != null) parts.push(["phone mic", session.captureLatencyMs]);
+    parts.push(["packets", OPUS_FRAME_MS]);
+    if (pair && pair.currentRoundTripTime != null) parts.push(["network", (pair.currentRoundTripTime * 1000) / 2]);
+    if (inbound && inbound.jitterBufferEmittedCount) {
+      // Use only the change since the last check, so the number reflects the last second.
+      const last = session.lastJitter;
+      const emitted = inbound.jitterBufferEmittedCount - (last ? last.count : 0);
+      if (emitted > 0) parts.push(["buffer", (1000 * (inbound.jitterBufferDelay - (last ? last.delay : 0))) / emitted]);
+      session.lastJitter = { delay: inbound.jitterBufferDelay, count: inbound.jitterBufferEmittedCount };
+    }
+    parts.push(["output", 1000 * ((audioCtx.baseLatency || 0) + (audioCtx.outputLatency || 0))]);
+
+    const total = parts.reduce((sum, [, ms]) => sum + ms, 0);
+    micDelayEstimate.textContent = `≈ ${Math.round(total)} ms`;
+    micDelayEstimate.dataset.quality = delayQuality(total);
+    micDelayBreakdown.textContent = parts.map(([name, ms]) => `${name} ${Math.round(ms)}`).join(" · ");
+  }
+
+  setInterval(updateDelayEstimate, 1000);
+
+  async function ensureDetector() {
+    if (detector) return detector;
+    await audioCtx.audioWorklet.addModule("/static/js/delay-detector.js");
+    // Listen only around the beep's pitch so voices and room noise matter less.
+    const band = audioCtx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = BEEP_HZ;
+    band.Q.value = 8;
+    detector = new AudioWorkletNode(audioCtx, "delay-detector");
+    const silent = audioCtx.createGain(); // keeps the detector running without making sound
+    silent.gain.value = 0;
+    mixer.input.connect(band).connect(detector).connect(silent).connect(audioCtx.destination);
+    return detector;
+  }
+
+  /**
+   * Play one beep through the speakers and time when it comes back through the
+   * singer's phone mic. Both times come from this page's audio clock, so no
+   * clock sync with the phone is needed, and the result includes everything the
+   * singer experiences: speakers (incl. Bluetooth/TV), air, phone, Wi-Fi, buffering.
+   */
+  function beepAndListen() {
+    return new Promise((resolve) => {
+      const blocks = [];
+      detector.port.onmessage = (event) => blocks.push(event.data);
+      detector.port.postMessage({ listening: true });
+
+      const beepAt = audioCtx.currentTime + 0.3; // 0.3 s of quiet first, to learn the background level
+      const oscillator = audioCtx.createOscillator();
+      oscillator.frequency.value = BEEP_HZ;
+      const envelope = audioCtx.createGain();
+      envelope.gain.setValueAtTime(0, beepAt);
+      envelope.gain.linearRampToValueAtTime(0.6, beepAt + 0.003);
+      envelope.gain.setValueAtTime(0.6, beepAt + 0.08);
+      envelope.gain.linearRampToValueAtTime(0, beepAt + 0.09);
+      oscillator.connect(envelope).connect(audioCtx.destination);
+      oscillator.start(beepAt);
+      oscillator.stop(beepAt + 0.1);
+
+      setTimeout(() => {
+        detector.port.postMessage({ listening: false });
+        const background = blocks.filter((b) => b.time < beepAt && b.time > beepAt - 0.25).map((b) => b.rms);
+        const noise = background.length ? background.reduce((a, b) => a + b, 0) / background.length : 0;
+        const threshold = Math.max(noise * 6, 0.003);
+        const hit = blocks.find((b) => b.time >= beepAt + 0.005 && b.rms > threshold);
+        resolve(hit ? Math.round((hit.time - beepAt) * 1000) : null);
+      }, 1500); // listen for up to ~1.2 s after the beep
+    });
+  }
+
+  async function measureDelay() {
+    if (measuring || !micSession || !mixer) return;
+    measuring = true;
+    micMeasureButton.disabled = true;
+    micMeasureButton.textContent = "Measuring…";
+    micDelayResult.dataset.quality = "";
+    micDelayResult.textContent = "Listening for beeps… keep the room quiet.";
+
+    // Pause the song and mute the mic in the speakers so only the beeps are heard.
+    const videoWasPlaying = Boolean(player && playerReady && player.getPlayerState() === YT.PlayerState.PLAYING);
+    if (videoWasPlaying) player.pauseVideo();
+    mixer.output.gain.value = 0;
+
+    const results = [];
+    try {
+      await ensureDetector();
+      for (let i = 0; i < BEEP_COUNT && micSession; i++) {
+        const ms = await beepAndListen();
+        if (ms !== null) results.push(ms);
+      }
+    } catch (err) {
+      console.warn("Delay measurement failed", err);
+    } finally {
+      applyMicVolume();
+      if (videoWasPlaying && player) player.playVideo();
+      measuring = false;
+      micMeasureButton.disabled = false;
+      micMeasureButton.textContent = "⏱ Measure";
+    }
+
+    if (!results.length) {
+      micDelayResult.textContent = "Couldn't hear the beeps. Hold the phone near the speakers, turn the volume up, and try again.";
+      micDelayResult.dataset.quality = "bad";
+      return;
+    }
+    const sorted = [...results].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    micDelayResult.textContent = `Measured: ${median} ms (beeps: ${results.join(" · ")} ms)`;
+    micDelayResult.dataset.quality = delayQuality(median);
+  }
+
+  micMeasureButton.addEventListener("click", measureDelay);
 
   function onServerMessage(message) {
     if (message.type === "mic_offer") {
