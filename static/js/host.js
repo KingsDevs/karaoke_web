@@ -346,7 +346,7 @@
   const micAvailable = location.protocol === "https:" && Boolean(window.RTCPeerConnection);
 
   let audioCtx = null;
-  let micGain = null;
+  let mixer = null; // Web Audio nodes for the mic: see buildMicChain()
   let micMuted = false;
   let micSession = null; // { songId, singer, pc, audio, source }
 
@@ -354,25 +354,158 @@
     ? "Keep the singer's phone away from the speakers to avoid feedback."
     : "Phone mics need HTTPS. Restart the server with: python main.py --https";
   micToggle.disabled = !micAvailable;
+  document.getElementById("micEffectsButton").disabled = !micAvailable;
 
   /** Create the audio output. Must run during a click so the browser allows sound. */
   function ensureAudio() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!audioCtx && AudioCtx) {
       audioCtx = new AudioCtx({ latencyHint: "interactive" });
-      micGain = audioCtx.createGain();
-      micGain.connect(audioCtx.destination);
+      mixer = buildMicChain(audioCtx);
+      applyEffects();
       applyMicVolume();
     }
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+
+  /**
+   * phone audio -> input -> bass -> treble -> compressor ─┬─> (dry voice) ──────────┬─> output (volume/mute) -> speakers
+   *                                                     ├─> echo send -> delay ──┤      (delay feeds back into itself)
+   *                                                     └─> reverb send -> reverb ┘
+   */
+  function buildMicChain(ctx) {
+    const nodes = {
+      input: ctx.createGain(),
+      bass: ctx.createBiquadFilter(),
+      treble: ctx.createBiquadFilter(),
+      compressor: ctx.createDynamicsCompressor(),
+      echoSend: ctx.createGain(),
+      echoDelay: ctx.createDelay(1),
+      echoFeedback: ctx.createGain(),
+      reverbSend: ctx.createGain(),
+      reverb: ctx.createConvolver(),
+      output: ctx.createGain(),
+    };
+    nodes.bass.type = "lowshelf";
+    nodes.bass.frequency.value = 200;
+    nodes.treble.type = "highshelf";
+    nodes.treble.frequency.value = 3000;
+    nodes.reverb.buffer = makeReverbImpulse(ctx, 2.5);
+
+    nodes.input.connect(nodes.bass).connect(nodes.treble).connect(nodes.compressor);
+    nodes.compressor.connect(nodes.output);
+    nodes.compressor.connect(nodes.echoSend).connect(nodes.echoDelay).connect(nodes.output);
+    nodes.echoDelay.connect(nodes.echoFeedback).connect(nodes.echoDelay);
+    nodes.compressor.connect(nodes.reverbSend).connect(nodes.reverb).connect(nodes.output);
+    nodes.output.connect(ctx.destination);
+    return nodes;
+  }
+
+  /** A simple "hall" reverb: fading random noise, played through a convolver. */
+  function makeReverbImpulse(ctx, seconds) {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = impulse.getChannelData(channel);
+      for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
+    }
+    return impulse;
   }
 
   function applyMicVolume() {
     micVolumeLabel.textContent = `${micVolume.value}%`;
     micMuteButton.textContent = micMuted ? "Unmute" : "Mute";
     micMuteButton.classList.toggle("active", micMuted);
-    if (micGain) micGain.gain.value = micMuted ? 0 : Number(micVolume.value) / 100;
+    if (mixer) mixer.output.gain.value = micMuted ? 0 : Number(micVolume.value) / 100;
   }
+
+  // ----- Mic effects (echo, reverb, EQ, compressor) -----
+
+  const EFFECTS_KEY = "karaoke_mic_effects";
+  const EFFECT_PRESETS = {
+    natural: { echo: 0, echoTime: 250, reverb: 0, bass: 0, treble: 0, compressor: true },
+    karaoke: { echo: 30, echoTime: 220, reverb: 20, bass: 0, treble: 2, compressor: true },
+    hall: { echo: 10, echoTime: 300, reverb: 50, bass: 1, treble: 1, compressor: true },
+    stadium: { echo: 40, echoTime: 420, reverb: 60, bass: 3, treble: 0, compressor: true },
+  };
+  const EFFECT_UNITS = { echo: "%", echoTime: " ms", reverb: "%", bass: " dB", treble: " dB" };
+  const effectInputs = document.querySelectorAll("#micEffects [data-effect]");
+  const presetButtons = document.querySelectorAll("#effectPresets [data-preset]");
+  let effects = loadEffects();
+
+  function loadEffects() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(EFFECTS_KEY));
+      if (saved) return { ...EFFECT_PRESETS.natural, ...saved };
+    } catch (err) {
+      // Fall through to the default.
+    }
+    return { ...EFFECT_PRESETS.natural };
+  }
+
+  function saveEffects() {
+    try {
+      localStorage.setItem(EFFECTS_KEY, JSON.stringify(effects));
+    } catch (err) {
+      // Not fatal: settings just won't be remembered after a reload.
+    }
+  }
+
+  function currentPresetName() {
+    return Object.keys(EFFECT_PRESETS).find((name) =>
+      Object.keys(EFFECT_PRESETS[name]).every((key) => EFFECT_PRESETS[name][key] === effects[key])) || null;
+  }
+
+  function applyEffects() {
+    if (!mixer) return;
+    const now = audioCtx.currentTime;
+    const glide = (param, value) => param.setTargetAtTime(value, now, 0.03); // smooth, no clicks
+    const echo = effects.echo / 100;
+    glide(mixer.bass.gain, effects.bass);
+    glide(mixer.treble.gain, effects.treble);
+    glide(mixer.echoSend.gain, echo * 0.7);
+    glide(mixer.echoFeedback.gain, 0.2 + echo * 0.35); // stronger echo = more repeats (always < 1, so it fades out)
+    glide(mixer.echoDelay.delayTime, effects.echoTime / 1000);
+    glide(mixer.reverbSend.gain, (effects.reverb / 100) * 0.9);
+    // A ratio of 1 means "no compression", so the switch never has to rewire the chain.
+    mixer.compressor.threshold.value = effects.compressor ? -24 : 0;
+    mixer.compressor.ratio.value = effects.compressor ? 4 : 1;
+  }
+
+  function renderEffects() {
+    effectInputs.forEach((input) => {
+      const key = input.dataset.effect;
+      if (input.type === "checkbox") input.checked = effects[key];
+      else input.value = effects[key];
+    });
+    document.querySelectorAll("#micEffects output[data-for]").forEach((output) => {
+      const key = output.dataset.for;
+      const value = effects[key];
+      output.textContent = `${(key === "bass" || key === "treble") && value > 0 ? "+" : ""}${value}${EFFECT_UNITS[key]}`;
+    });
+    const preset = currentPresetName();
+    presetButtons.forEach((button) => button.classList.toggle("active", button.dataset.preset === preset));
+    document.getElementById("micEffectsSummary").textContent =
+      preset ? preset.charAt(0).toUpperCase() + preset.slice(1) : "Custom";
+  }
+
+  function updateEffects(changes) {
+    effects = { ...effects, ...changes };
+    saveEffects();
+    applyEffects();
+    renderEffects();
+  }
+
+  effectInputs.forEach((input) => {
+    input.addEventListener("input", () => {
+      const key = input.dataset.effect;
+      updateEffects({ [key]: input.type === "checkbox" ? input.checked : Number(input.value) });
+    });
+  });
+  presetButtons.forEach((button) => {
+    button.addEventListener("click", () => updateEffects(EFFECT_PRESETS[button.dataset.preset]));
+  });
+  renderEffects();
 
   micVolume.addEventListener("input", applyMicVolume);
   micMuteButton.addEventListener("click", () => {
@@ -447,7 +580,7 @@
       session.audio.srcObject = stream;
       session.audio.play().catch(() => {});
       session.source = audioCtx.createMediaStreamSource(stream);
-      session.source.connect(micGain);
+      session.source.connect(mixer.input);
       // Ask the browser to buffer as little as possible (lower delay).
       if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 0;
       else if ("playoutDelayHint" in event.receiver) event.receiver.playoutDelayHint = 0;

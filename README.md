@@ -247,6 +247,18 @@ In HTTPS mode, plain `http://` links no longer work. Use the `https://` link fro
 3. The host sidebar shows **🎤 *Name* is live**, a **volume slider (0–300%)** and a **Mute** button. The singer's phone shows **● LIVE** and a level meter.
 4. The mic closes automatically when the song ends or is skipped, when the singer taps **Stop mic**, or when the host turns the switch off.
 
+### Mic effects
+
+Click **🎛 Effects** in the host sidebar to open the effects panel. The video stays visible, so you can adjust while someone sings:
+
+- **Presets:** Natural (no effects), Karaoke (light echo), Hall (big reverb) and Stadium (strong echo and reverb).
+- **Echo** amount and **Echo time** (50–800 ms between repeats).
+- **Reverb**, which makes the voice sound like it's in a large room.
+- **Bass** and **Treble**, each −12 to +12 dB.
+- **Smooth volume**, a compressor that evens out loud and quiet singing. It's on by default.
+
+The effects run in the host browser using Web Audio, so they need no extra software. Echo and reverb are mixed in alongside the voice, so they add no delay to the dry voice. Settings are saved in that browser and come back after a reload. Echo, reverb and extra treble make feedback more likely. If the speakers start to howl, turn them down.
+
 Only the phone that added the song can use the mic. When a guest adds a song, the server gives that phone a secret token, and the token is never shared with anyone else.
 
 ### Limitations (please read)

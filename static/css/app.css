@@ -458,6 +458,12 @@ body {
   border-radius: 12px;
 }
 
+.btn-control.btn-sm {
+  min-height: 0;
+  padding: 0.3rem 0.75rem;
+  border-radius: 10px;
+}
+
 .btn-control .icon {
   width: 1.15em;
   height: 1.15em;
@@ -644,6 +650,58 @@ body {
 .mic-status[data-state="live"] {
   background: rgba(255, 46, 136, 0.2);
   color: var(--k-pink);
+}
+
+.mic-effects {
+  --bs-offcanvas-width: 360px;
+  --bs-offcanvas-bg: var(--k-card);
+  --bs-offcanvas-border-color: var(--k-card-border);
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.preset-grid .btn.active {
+  --bs-btn-active-bg: var(--k-pink);
+  --bs-btn-active-border-color: var(--k-pink);
+  --bs-btn-active-color: #fff;
+}
+
+.effect-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  margin-bottom: 0.6rem;
+}
+
+.effect-row label {
+  font-weight: 700;
+}
+
+.effect-row output {
+  color: var(--k-yellow);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.effect-row .form-range {
+  grid-column: 1 / -1;
+}
+
+.mic-effects .form-range::-webkit-slider-thumb {
+  background-color: var(--k-pink);
+}
+
+.mic-effects .form-range::-moz-range-thumb {
+  background-color: var(--k-pink);
+}
+
+.mic-effects .form-check-input:checked {
+  background-color: var(--k-pink);
+  border-color: var(--k-pink);
 }
 
 .mic-volume-label {

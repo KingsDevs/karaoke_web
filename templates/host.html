@@ -81,6 +81,9 @@
         <span class="small mic-volume-label" id="micVolumeLabel">100%</span>
         <button type="button" class="btn btn-sm btn-outline-light" id="micMuteButton">Mute</button>
       </div>
+      <button type="button" class="btn btn-sm btn-control mt-2" id="micEffectsButton" data-bs-toggle="offcanvas" data-bs-target="#micEffects">
+        🎛 Effects: <span id="micEffectsSummary">Natural</span>
+      </button>
       <div class="small text-secondary mt-1" id="micHint"></div>
     </div>
 
@@ -93,6 +96,55 @@
       <ol id="hostQueue" class="queue-list host-queue"></ol>
     </div>
   </aside>
+</div>
+
+<!-- Mic effects panel. No backdrop, so the host can keep watching while adjusting. -->
+<div class="offcanvas offcanvas-end mic-effects" tabindex="-1" id="micEffects" aria-labelledby="micEffectsTitle"
+     data-bs-scroll="true" data-bs-backdrop="false">
+  <div class="offcanvas-header">
+    <h5 class="offcanvas-title" id="micEffectsTitle">🎛 Mic effects</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body">
+    <div class="section-label">Presets</div>
+    <div class="preset-grid mb-4" id="effectPresets">
+      <button type="button" class="btn btn-control" data-preset="natural">Natural</button>
+      <button type="button" class="btn btn-control" data-preset="karaoke">Karaoke</button>
+      <button type="button" class="btn btn-control" data-preset="hall">Hall</button>
+      <button type="button" class="btn btn-control" data-preset="stadium">Stadium</button>
+    </div>
+
+    <div class="section-label">Adjust</div>
+    <div class="effect-row">
+      <label for="fxEcho">Echo</label><output data-for="echo"></output>
+      <input type="range" class="form-range" id="fxEcho" data-effect="echo" min="0" max="100" step="1">
+    </div>
+    <div class="effect-row">
+      <label for="fxEchoTime">Echo time</label><output data-for="echoTime"></output>
+      <input type="range" class="form-range" id="fxEchoTime" data-effect="echoTime" min="50" max="800" step="10">
+    </div>
+    <div class="effect-row">
+      <label for="fxReverb">Reverb</label><output data-for="reverb"></output>
+      <input type="range" class="form-range" id="fxReverb" data-effect="reverb" min="0" max="100" step="1">
+    </div>
+    <div class="effect-row">
+      <label for="fxBass">Bass</label><output data-for="bass"></output>
+      <input type="range" class="form-range" id="fxBass" data-effect="bass" min="-12" max="12" step="1">
+    </div>
+    <div class="effect-row">
+      <label for="fxTreble">Treble</label><output data-for="treble"></output>
+      <input type="range" class="form-range" id="fxTreble" data-effect="treble" min="-12" max="12" step="1">
+    </div>
+    <div class="form-check form-switch mt-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="fxCompressor" data-effect="compressor">
+      <label class="form-check-label" for="fxCompressor">Smooth volume <span class="text-secondary small">(evens out loud and quiet singing)</span></label>
+    </div>
+
+    <p class="small text-secondary mt-4 mb-0">
+      Effects are applied on this computer and are saved for next time. Echo, reverb and treble make
+      feedback more likely. If the speakers start to howl, turn them down or move the phone away.
+    </p>
+  </div>
 </div>
 
 <!-- Clear queue confirmation -->
