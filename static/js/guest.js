@@ -2,9 +2,10 @@
 "use strict";
 
 (() => {
-  const { api, el, formatDuration, showToast, startSync } = Karaoke;
+  const { api, el, formatDuration, showToast, startSync, waitForIceGathering } = Karaoke;
 
   const NAME_KEY = "karaoke_name";
+  const TOKENS_KEY = "karaoke_song_tokens";
   const MAX_NAME_LENGTH = 30;
 
   const nameInput = document.getElementById("nameInput");
@@ -171,6 +172,9 @@
         requested_by: name,
       });
       saveName(name);
+      // Remember the secret token that proves this song is ours (needed for the phone mic).
+      songTokens[data.song.id] = data.song.owner_token;
+      saveTokens();
       if (data.position === 0) {
         showToast("Added! Your song is starting now 🎤");
       } else {
@@ -226,10 +230,218 @@
     queueList.replaceChildren(...items);
   }
 
+  // ----- Phone microphone (only for the singer of the current song) -----
+  //
+  // The phone sends its mic straight to the host screen with WebRTC. The
+  // server only passes the one-time connection setup between the two.
+
+  const micPanel = document.getElementById("micPanel");
+  const micSupported = window.isSecureContext && Boolean(navigator.mediaDevices && window.RTCPeerConnection);
+  let songTokens = loadTokens();
+  let mic = null; // { songId, stream, pc, audioCtx, meterFrame, wakeLock }
+  let micConnecting = false;
+
+  function loadTokens() {
+    try {
+      return JSON.parse(localStorage.getItem(TOKENS_KEY)) || {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveTokens() {
+    try {
+      localStorage.setItem(TOKENS_KEY, JSON.stringify(songTokens));
+    } catch (err) {
+      // Not fatal: the mic button just won't survive a page reload.
+    }
+  }
+
+  /** Forget tokens for songs that are no longer playing or queued. */
+  function pruneTokens(state) {
+    const ids = new Set(state.queue.map((song) => song.id));
+    if (state.now_playing) ids.add(state.now_playing.id);
+    const stale = Object.keys(songTokens).filter((id) => !ids.has(id));
+    stale.forEach((id) => delete songTokens[id]);
+    if (stale.length) saveTokens();
+  }
+
+  function myCurrentSong() {
+    const song = latestState && latestState.now_playing;
+    return song && songTokens[song.id] ? song : null;
+  }
+
+  function renderMicPanel() {
+    const song = myCurrentSong();
+    const allowed = Boolean(song && latestState.mic_enabled);
+    if (mic && (!allowed || song.id !== mic.songId)) stopMic(false); // song over or host turned mics off
+
+    let mode = "hidden";
+    if (allowed) mode = !micSupported ? "unsupported" : mic ? "live" : micConnecting ? "connecting" : "ready";
+    micPanel.classList.toggle("d-none", mode === "hidden");
+    if (micPanel.dataset.mode === mode) return; // only rebuild when something changed
+    micPanel.dataset.mode = mode;
+
+    if (mode === "unsupported") {
+      micPanel.replaceChildren(el("p", "small text-warning mb-0",
+        "Your browser won't allow the microphone on this page. Open the https:// link from the QR code on the big screen."));
+    } else if (mode === "ready" || mode === "connecting") {
+      const button = el("button", "btn btn-accent btn-lg w-100");
+      button.type = "button";
+      if (mode === "connecting") {
+        button.disabled = true;
+        button.append(el("span", "spinner-border spinner-border-sm me-2"), "Connecting mic…");
+      } else {
+        button.textContent = "🎤 Sing with your phone";
+        button.addEventListener("click", startMic);
+      }
+      micPanel.replaceChildren(el("p", "mic-turn mb-2", "It's your turn! You can sing into your phone."), button);
+    } else if (mode === "live") {
+      const row = el("div", "d-flex align-items-center justify-content-between gap-2");
+      const status = el("span", "mic-live-label", "Connecting…");
+      status.id = "micStatusText";
+      const stop = el("button", "btn btn-outline-light btn-lg", "Stop mic");
+      stop.type = "button";
+      stop.addEventListener("click", () => stopMic(true));
+      row.append(status, stop);
+      const meter = el("div", "mic-meter");
+      const level = el("div", "mic-level");
+      level.id = "micLevel";
+      meter.append(level);
+      micPanel.replaceChildren(row, meter,
+        el("p", "small text-secondary mb-0 mt-2", "Hold the phone close to your mouth and away from the speakers."));
+      updateMicStatus();
+    } else {
+      micPanel.replaceChildren();
+    }
+  }
+
+  function updateMicStatus() {
+    const label = document.getElementById("micStatusText");
+    if (!label || !mic) return;
+    const connection = mic.pc.connectionState;
+    label.dataset.state = connection === "connected" ? "live" : "waiting";
+    label.textContent = connection === "connected" ? "● LIVE" : connection === "disconnected" ? "Reconnecting…" : "Connecting…";
+  }
+
+  async function startMic() {
+    const song = myCurrentSong();
+    if (!song || mic || micConnecting) return;
+    micConnecting = true;
+    renderMicPanel();
+
+    // Created during the tap so mobile browsers allow it (used for the level meter).
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = AudioCtx ? new AudioCtx() : null;
+    let stream = null;
+    let pc = null;
+    try {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          // Phone "call" processing makes singing sound bad, so turn it off.
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+          video: false,
+        });
+      } catch (err) {
+        throw new Error(err.name === "NotAllowedError"
+          ? "Microphone access was blocked. Allow it in your browser settings and try again."
+          : "Couldn't open your microphone.");
+      }
+
+      pc = new RTCPeerConnection({ iceServers: [] }); // same Wi-Fi: no outside servers needed
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      await pc.setLocalDescription(await pc.createOffer());
+      await waitForIceGathering(pc);
+      const data = await api("POST", "/api/mic/offer", {
+        song_id: song.id,
+        owner_token: songTokens[song.id],
+        sdp: pc.localDescription.sdp,
+      });
+      await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
+
+      const session = { songId: song.id, stream, pc, audioCtx, meterFrame: null, wakeLock: null };
+      mic = session;
+      pc.addEventListener("connectionstatechange", () => {
+        if (mic !== session) return;
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+          stopMic(false);
+          showToast("Your mic disconnected. Tap the mic button to try again.", "warning");
+        } else {
+          updateMicStatus();
+        }
+      });
+      startMeter(session);
+      keepScreenAwake(session);
+    } catch (err) {
+      if (pc) pc.close();
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      if (audioCtx) audioCtx.close();
+      showToast(err.message, "danger");
+    } finally {
+      micConnecting = false;
+      renderMicPanel();
+    }
+  }
+
+  function stopMic(notifyHost) {
+    if (!mic) return;
+    const session = mic;
+    mic = null;
+    cancelAnimationFrame(session.meterFrame);
+    session.stream.getTracks().forEach((track) => track.stop());
+    session.pc.close();
+    if (session.audioCtx) session.audioCtx.close();
+    if (session.wakeLock) session.wakeLock.release().catch(() => {});
+    const token = songTokens[session.songId];
+    if (notifyHost && token) {
+      fetch("/api/mic/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ song_id: session.songId, owner_token: token }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+    renderMicPanel();
+  }
+
+  /** Simple level bar so the singer can see the mic is picking them up. */
+  function startMeter(session) {
+    if (!session.audioCtx) return;
+    const analyser = session.audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    session.audioCtx.createMediaStreamSource(session.stream).connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const tick = () => {
+      analyser.getByteTimeDomainData(samples);
+      let peak = 0;
+      for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
+      const bar = document.getElementById("micLevel");
+      if (bar) bar.style.width = `${Math.min(100, (peak / 128) * 150)}%`;
+      session.meterFrame = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  /** Stop the phone from sleeping (which would cut the mic) while singing. */
+  async function keepScreenAwake(session) {
+    if (!("wakeLock" in navigator)) return;
+    try {
+      const lock = await navigator.wakeLock.request("screen");
+      if (mic === session) session.wakeLock = lock;
+      else lock.release().catch(() => {});
+    } catch (err) {
+      // Not supported or not allowed; the mic still works while the screen is on.
+    }
+  }
+
+  window.addEventListener("pagehide", () => stopMic(true));
+
   const sync = startSync((state) => {
     latestState = state;
+    pruneTokens(state);
     renderNowPlaying();
     renderQueue();
     updateResultButtons();
+    renderMicPanel();
   });
 })();

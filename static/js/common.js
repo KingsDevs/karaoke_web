@@ -89,8 +89,11 @@ const Karaoke = (() => {
    *
    * Returns { accept(state), refresh() } so pages can apply the state that
    * comes back from their own API calls immediately.
+   *
+   * options.role = "host" marks the host screen's connection (it receives
+   * phone-mic requests); options.onMessage receives non-state messages.
    */
-  function startSync(onState) {
+  function startSync(onState, options = {}) {
     const PING_EVERY_MS = 15000;
     const STALE_AFTER_MS = 40000;
     const POLL_EVERY_MS = 3000;
@@ -163,7 +166,8 @@ const Karaoke = (() => {
       if (socket) return;
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       try {
-        socket = new WebSocket(`${protocol}//${location.host}/ws`);
+        const query = options.role ? `?role=${encodeURIComponent(options.role)}` : "";
+        socket = new WebSocket(`${protocol}//${location.host}/ws${query}`);
       } catch (err) {
         dropSocket();
         return;
@@ -183,7 +187,11 @@ const Karaoke = (() => {
         } catch (err) {
           return;
         }
-        accept(message);
+        if (message.type === "state") {
+          accept(message);
+        } else if (message.type !== "pong" && options.onMessage) {
+          options.onMessage(message);
+        }
       };
       socket.onclose = dropSocket;
       socket.onerror = dropSocket;
@@ -214,5 +222,25 @@ const Karaoke = (() => {
     return { accept, refresh };
   }
 
-  return { api, el, formatDuration, showToast, startSync };
+  /**
+   * Wait until WebRTC has found all its network addresses, so the offer/answer
+   * can be sent in one message. On a LAN this takes well under a second.
+   */
+  function waitForIceGathering(pc, timeoutMs = 3000) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        pc.removeEventListener("icegatheringstatechange", check);
+        clearTimeout(timer);
+        resolve();
+      };
+      const check = () => {
+        if (pc.iceGatheringState === "complete") done();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      pc.addEventListener("icegatheringstatechange", check);
+    });
+  }
+
+  return { api, el, formatDuration, showToast, startSync, waitForIceGathering };
 })();

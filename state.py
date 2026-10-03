@@ -8,10 +8,19 @@ which the routes broadcast to all connected clients.
 """
 
 import asyncio
+import secrets
 import time
 import uuid
 
 MAX_QUEUE_LENGTH = 200
+
+# Never sent to other clients: only the guest who added a song gets its token,
+# which proves "this is my song" when they want to sing into their phone mic.
+PRIVATE_FIELDS = {"owner_token"}
+
+
+def public_song(song):
+    return {key: value for key, value in song.items() if key not in PRIVATE_FIELDS}
 
 
 class QueueError(Exception):
@@ -37,6 +46,8 @@ class KaraokeState:
         self.current_song = None
         # Upcoming songs, in play order (index 0 plays next).
         self.queue = []
+        # Host switch: may the current singer use their phone as a microphone?
+        self.mic_enabled = False
         self.lock = asyncio.Lock()
 
     # ----- helpers (call these only while holding self.lock) -----
@@ -46,8 +57,9 @@ class KaraokeState:
             "type": "state",
             "session_id": self.session_id,
             "version": self.version,
-            "now_playing": dict(self.current_song) if self.current_song else None,
-            "queue": [dict(song) for song in self.queue],
+            "now_playing": public_song(self.current_song) if self.current_song else None,
+            "queue": [public_song(song) for song in self.queue],
+            "mic_enabled": self.mic_enabled,
         }
 
     def _changed(self):
@@ -107,6 +119,7 @@ class KaraokeState:
                 "thumbnail": thumbnail_url(video_id),
                 "duration": duration,
                 "requested_by": requested_by,
+                "owner_token": secrets.token_hex(16),
                 "status": "queued",
                 "added_at": time.time(),
             }
@@ -153,3 +166,23 @@ class KaraokeState:
         async with self.lock:
             self._end_current(song_id, "completed")
             return self._snapshot()
+
+    async def set_mic_enabled(self, enabled):
+        async with self.lock:
+            if self.mic_enabled != enabled:
+                self.mic_enabled = enabled
+                self._changed()
+            return self._snapshot()
+
+    async def check_mic_access(self, song_id, owner_token):
+        """Allow the phone mic only for the singer of the song playing right now.
+        Returns the singer's name."""
+        async with self.lock:
+            if not self.mic_enabled:
+                raise QueueError("The host has turned phone mics off.", 403)
+            song = self.current_song
+            if song is None or song["id"] != song_id:
+                raise QueueError("You can only use the mic while your song is playing.", 409)
+            if not secrets.compare_digest(song["owner_token"], owner_token):
+                raise QueueError("Only the person who added this song can use the mic.", 403)
+            return song["requested_by"]

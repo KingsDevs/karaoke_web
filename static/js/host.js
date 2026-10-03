@@ -7,7 +7,7 @@
 "use strict";
 
 (() => {
-  const { api, el, showToast, startSync } = Karaoke;
+  const { api, el, showToast, startSync, waitForIceGathering } = Karaoke;
 
   const startOverlay = document.getElementById("startOverlay");
   const startButton = document.getElementById("startButton");
@@ -149,6 +149,7 @@
   function startKaraoke() {
     started = true;
     startOverlay.classList.add("d-none");
+    ensureAudio(); // this click also unlocks audio for the singer's phone mic
     syncPlayer();
   }
 
@@ -328,10 +329,174 @@
     queueList.replaceChildren(...items);
   }
 
+  // ----- Singer's phone mic (WebRTC) -----
+  //
+  // The singer's phone sends its mic audio straight to this page. The server
+  // forwards the phone's connection "offer" to us over the WebSocket, we reply
+  // with an "answer", and the audio is played through this computer's speakers.
+
+  const micToggle = document.getElementById("micToggle");
+  const micStatus = document.getElementById("micStatus");
+  const micControls = document.getElementById("micControls");
+  const micVolume = document.getElementById("micVolume");
+  const micVolumeLabel = document.getElementById("micVolumeLabel");
+  const micMuteButton = document.getElementById("micMuteButton");
+  const micHint = document.getElementById("micHint");
+  // Phones only allow the mic on https:// pages, so the feature needs HTTPS.
+  const micAvailable = location.protocol === "https:" && Boolean(window.RTCPeerConnection);
+
+  let audioCtx = null;
+  let micGain = null;
+  let micMuted = false;
+  let micSession = null; // { songId, singer, pc, audio, source }
+
+  micHint.textContent = micAvailable
+    ? "Keep the singer's phone away from the speakers to avoid feedback."
+    : "Phone mics need HTTPS. Restart the server with: python main.py --https";
+  micToggle.disabled = !micAvailable;
+
+  /** Create the audio output. Must run during a click so the browser allows sound. */
+  function ensureAudio() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx && AudioCtx) {
+      audioCtx = new AudioCtx({ latencyHint: "interactive" });
+      micGain = audioCtx.createGain();
+      micGain.connect(audioCtx.destination);
+      applyMicVolume();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+
+  function applyMicVolume() {
+    micVolumeLabel.textContent = `${micVolume.value}%`;
+    micMuteButton.textContent = micMuted ? "Unmute" : "Mute";
+    micMuteButton.classList.toggle("active", micMuted);
+    if (micGain) micGain.gain.value = micMuted ? 0 : Number(micVolume.value) / 100;
+  }
+
+  micVolume.addEventListener("input", applyMicVolume);
+  micMuteButton.addEventListener("click", () => {
+    micMuted = !micMuted;
+    applyMicVolume();
+  });
+
+  micToggle.addEventListener("change", async () => {
+    const enabled = micToggle.checked;
+    if (enabled) ensureAudio();
+    micToggle.disabled = true;
+    try {
+      const data = await api("POST", "/api/mic/enabled", { enabled });
+      sync.accept(data.state);
+    } catch (err) {
+      micToggle.checked = !enabled;
+      showToast(err.message, "danger");
+    } finally {
+      micToggle.disabled = !micAvailable;
+    }
+  });
+
+  function renderMicStatus() {
+    let text = "Off";
+    let stateName = "off";
+    if (micSession) {
+      const live = micSession.pc.connectionState === "connected";
+      text = live ? `🎤 ${micSession.singer} is live` : `Connecting ${micSession.singer}…`;
+      stateName = live ? "live" : "waiting";
+    } else if (latestState && latestState.mic_enabled) {
+      text = "Waiting for singer";
+      stateName = "waiting";
+    }
+    micStatus.textContent = text;
+    micStatus.dataset.state = stateName;
+    micControls.classList.toggle("d-none", !micSession);
+  }
+
+  function closeMic() {
+    const session = micSession;
+    if (!session) return;
+    micSession = null;
+    session.pc.close();
+    if (session.source) session.source.disconnect();
+    if (session.audio) session.audio.srcObject = null;
+    renderMicStatus();
+  }
+
+  async function handleMicOffer(message) {
+    const reply = (body) => api("POST", "/api/mic/answer", { session_id: message.session_id, ...body }).catch(() => {});
+    const song = latestState && latestState.now_playing;
+    if (!audioCtx) {
+      reply({ error: "The host screen hasn't pressed START KARAOKE yet." });
+      return;
+    }
+    if (!song || song.id !== message.song_id) {
+      reply({ error: "Your song isn't playing right now." });
+      return;
+    }
+
+    closeMic(); // one mic at a time; a new request (e.g. after a reconnect) replaces the old one
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    const session = { songId: message.song_id, singer: message.singer, pc, audio: null, source: null };
+    micSession = session;
+
+    pc.ontrack = (event) => {
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      // Chrome only feeds WebRTC audio into Web Audio while a media element is
+      // also attached to the stream, so attach a muted one.
+      session.audio = new Audio();
+      session.audio.muted = true;
+      session.audio.srcObject = stream;
+      session.audio.play().catch(() => {});
+      session.source = audioCtx.createMediaStreamSource(stream);
+      session.source.connect(micGain);
+      // Ask the browser to buffer as little as possible (lower delay).
+      if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 0;
+      else if ("playoutDelayHint" in event.receiver) event.receiver.playoutDelayHint = 0;
+    };
+    pc.onconnectionstatechange = () => {
+      if (micSession !== session) return;
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        closeMic();
+        showToast(`${session.singer}'s mic disconnected.`, "warning");
+      } else {
+        renderMicStatus();
+      }
+    };
+
+    try {
+      await pc.setRemoteDescription({ type: "offer", sdp: message.sdp });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await waitForIceGathering(pc);
+      await api("POST", "/api/mic/answer", { session_id: message.session_id, sdp: pc.localDescription.sdp });
+      renderMicStatus();
+    } catch (err) {
+      console.warn("Mic connection failed", err);
+      if (micSession === session) closeMic();
+      reply({ error: "The host screen couldn't connect your mic." });
+    }
+  }
+
+  function onServerMessage(message) {
+    if (message.type === "mic_offer") {
+      handleMicOffer(message);
+    } else if (message.type === "mic_stop" && micSession && micSession.songId === message.song_id) {
+      showToast(`${micSession.singer} turned their mic off.`, "info");
+      closeMic();
+    }
+  }
+
+  function syncMic() {
+    const song = latestState.now_playing;
+    micToggle.checked = latestState.mic_enabled;
+    // The mic belongs to one song: close it when that song ends or mics are switched off.
+    if (micSession && (!latestState.mic_enabled || !song || song.id !== micSession.songId)) closeMic();
+    renderMicStatus();
+  }
+
   const sync = startSync((state) => {
     latestState = state;
     renderNowPlaying();
     renderQueue();
     syncPlayer();
-  });
+    syncMic();
+  }, { role: "host", onMessage: onServerMessage });
 })();

@@ -4,6 +4,7 @@ A small karaoke app for your local Wi-Fi. One laptop runs the server and plays v
 
 - **Guests** open `http://<LAPTOP_IP>:8000/` to search for songs and add them to the queue.
 - **The host** opens `http://localhost:8000/host`. This page plays the YouTube videos fullscreen and has the queue controls.
+- **Optional:** the current singer can sing into their **phone's microphone**, and their voice plays through the host's speakers. See section 15.
 
 It is built with Python, FastAPI, Jinja2 templates, plain HTML/CSS/JavaScript and Bootstrap served from this folder. It does not use Node.js, npm or any database.
 
@@ -46,7 +47,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-This installs `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart`, `httpx`, `python-dotenv`, `qrcode` and `pillow`.
+This installs `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart`, `httpx`, `python-dotenv`, `qrcode`, `pillow` and `cryptography`. `cryptography` is only used to create the HTTPS certificate for the phone-mic feature.
 
 ## 5. Bootstrap (already included)
 
@@ -79,8 +80,10 @@ karaoke_web/
 ├── main.py              # FastAPI app: pages, API routes, WebSocket, QR code, LAN IP
 ├── state.py             # KaraokeState: the in-memory queue (all queue logic lives here)
 ├── youtube.py           # YouTube Data API search + 10-minute in-memory cache
+├── https_cert.py        # creates a self-signed HTTPS certificate (phone mic)
 ├── requirements.txt
 ├── .env.example         # copy to .env and add your key
+├── certs/               # created by --https mode (not committed)
 ├── templates/
 │   ├── base.html
 │   ├── index.html       # guest page  (/)
@@ -122,6 +125,7 @@ PORT=8000
 
 - `YOUTUBE_API_KEY` is your key from step 7. Only the Python backend reads it. It is never sent to browsers or written to the logs.
 - `PORT` is only used by `python main.py` and the startup message. When you run `uvicorn ... --port N`, the `--port` value wins.
+- `HTTPS=true` makes `python main.py` serve HTTPS, the same as `python main.py --https`. You need this for the phone mic (section 15).
 - `.env` is listed in `.gitignore`, so **never commit it**.
 - A `YOUTUBE_API_KEY` already set in your shell environment takes priority over the value in `.env`.
 
@@ -198,6 +202,61 @@ If the host page works on the laptop but phones can't open the guest page:
 
 There is **no database**. The queue, the current song and the requester names live only in the server's memory, so stopping or restarting the server starts a **brand-new, empty karaoke session**. This is intentional. Open pages reconnect on their own and show the new, empty queue.
 
+## 15. Singing into a phone microphone (optional)
+
+The guest whose song is playing can use their phone as a microphone. The voice goes straight from the phone to the host screen over Wi-Fi using WebRTC (built into browsers), and plays through the laptop's or TV's speakers. The audio never passes through the Python server.
+
+### Start the server with HTTPS
+
+Phone browsers only allow the microphone on `https://` pages, so start the server like this:
+
+```bash
+python main.py --https
+```
+
+Or set `HTTPS=true` in `.env` and run `python main.py`. Note: `HTTPS=true` has **no effect on the `uvicorn main:app ...` command**, which stays plain HTTP. In that case the startup message says so.
+
+The first run creates a self-signed certificate in `certs/`. If the laptop's LAN IP changes, a new one is created automatically. The startup message, the QR code and the guest URL all switch to `https://`, for example:
+
+```text
+Host screen: https://localhost:8000/host
+Guest page:  https://192.168.1.25:8000/
+```
+
+Because the certificate is self-signed, **every browser shows a security warning the first time**:
+
+- **Chrome / Android:** tap **Advanced → Proceed to 192.168.x.x (unsafe)**.
+- **Safari / iPhone:** tap **Show Details → visit this website → Visit Website**.
+- **Host laptop:** do the same for `https://localhost:8000/host`.
+
+The warning only means the certificate wasn't issued by a public authority. The connection is still encrypted.
+
+If you prefer running uvicorn yourself:
+
+```bash
+python https_cert.py
+uvicorn main:app --host 0.0.0.0 --port 8000 --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem
+```
+
+In HTTPS mode, plain `http://` links no longer work. Use the `https://` link from the QR code.
+
+### Using it
+
+1. On the host screen, click **START KARAOKE** and turn on the **Phone mic** switch in the sidebar.
+2. When a guest's song comes up, that guest (and only that guest) sees **🎤 Sing with your phone** on their phone. They tap it and allow microphone access.
+3. The host sidebar shows **🎤 *Name* is live**, a **volume slider (0–300%)** and a **Mute** button. The singer's phone shows **● LIVE** and a level meter.
+4. The mic closes automatically when the song ends or is skipped, when the singer taps **Stop mic**, or when the host turns the switch off.
+
+Only the phone that added the song can use the mic. When a guest adds a song, the server gives that phone a secret token, and the token is never shared with anyone else.
+
+### Limitations (please read)
+
+- **Delay.** Expect roughly **0.1–0.3 seconds** between singing and hearing it from the speakers, from Wi-Fi, audio encoding and buffering. Many singers find that distracting. A wired or wireless karaoke mic plugged into the laptop or speaker has almost no delay and will always sound better. Treat the phone mic as a fun extra.
+- **Feedback.** If the phone is close to the speakers, the mic picks up its own output and can **howl**. Keep the volume moderate and the singer away from the speakers.
+- **Sound quality** depends on the phone. The app turns off the phone's call processing (echo cancellation, noise suppression, auto-gain), which sounds better for singing, so adjust the level with the host's volume slider.
+- Keep the singer's screen on. The page asks the phone not to sleep, but some phones cut the mic when the screen locks.
+- Wi-Fi networks with "client isolation" (hotel, guest and some office networks) block the direct phone-to-laptop connection.
+
 ---
 
 ## How it works (short version)
@@ -219,7 +278,11 @@ There is **no database**. The queue, the current song and the requester names li
 | POST | `/api/queue/clear` | Clear the upcoming queue: `{stop_current: false}` |
 | POST | `/api/player/skip` | Skip the current song: `{song_id}` |
 | POST | `/api/player/ended` | Report that the current song finished: `{song_id}` |
-| WS | `/ws` | Live state updates |
+| POST | `/api/mic/enabled` | Host turns phone mics on/off: `{enabled}` |
+| POST | `/api/mic/offer` | Singer's phone asks to connect its mic: `{song_id, owner_token, sdp}`. Returns the host's answer |
+| POST | `/api/mic/answer` | Host screen's reply to a mic offer: `{session_id, sdp}` or `{session_id, error}` |
+| POST | `/api/mic/stop` | Singer turned their mic off: `{song_id, owner_token}` |
+| WS | `/ws` | Live state updates (`/ws?role=host` for the host screen, which also receives mic requests) |
 
 ### Safeguards
 

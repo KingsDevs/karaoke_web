@@ -67,6 +67,23 @@
       {% endif %}
     </div>
 
+    <div class="k-card mic-card">
+      <div class="d-flex align-items-center justify-content-between gap-2">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="micToggle">
+          <label class="form-check-label fw-bold text-nowrap" for="micToggle">Phone mic</label>
+        </div>
+        <span class="mic-status" id="micStatus" data-state="off">Off</span>
+      </div>
+      <div id="micControls" class="d-flex align-items-center gap-2 mt-2 d-none">
+        <label for="micVolume" class="small text-secondary">Vol</label>
+        <input type="range" class="form-range" id="micVolume" min="0" max="300" step="5" value="100">
+        <span class="small mic-volume-label" id="micVolumeLabel">100%</span>
+        <button type="button" class="btn btn-sm btn-outline-light" id="micMuteButton">Mute</button>
+      </div>
+      <div class="small text-secondary mt-1" id="micHint"></div>
+    </div>
+
     <div class="k-card queue-card">
       <div class="d-flex align-items-center justify-content-between mb-2 gap-2">
         <h2 class="section-label mb-0 text-nowrap">Up Next <span class="badge rounded-pill queue-count ms-1" id="queueCount">0</span></h2>

@@ -548,6 +548,109 @@ body {
   --bs-btn-hover-border-color: var(--k-pink);
 }
 
+/* ---------- Phone mic ---------- */
+
+.mic-panel {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--k-card-border);
+}
+
+.mic-turn {
+  font-weight: 700;
+  color: var(--k-yellow);
+}
+
+.mic-live-label {
+  font-weight: 800;
+  font-size: 1.15rem;
+  color: var(--k-muted);
+}
+
+.mic-live-label[data-state="live"] {
+  color: var(--k-pink);
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.mic-meter {
+  height: 10px;
+  margin-top: 0.75rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.mic-level {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--k-green), var(--k-yellow), var(--k-pink));
+  transition: width 60ms linear;
+}
+
+.mic-card .form-switch {
+  padding-left: 3.4em;
+}
+
+.mic-card .form-switch .form-check-input {
+  width: 2.6em;
+  height: 1.4em;
+  margin-left: -3.4em;
+  margin-top: 0;
+  cursor: pointer;
+}
+
+.mic-card .form-check-input:checked {
+  background-color: var(--k-pink);
+  border-color: var(--k-pink);
+}
+
+.mic-card .form-check-label {
+  font-size: 1.05rem;
+}
+
+.mic-card .form-range::-webkit-slider-thumb {
+  background-color: var(--k-pink);
+}
+
+.mic-card .form-range::-moz-range-thumb {
+  background-color: var(--k-pink);
+}
+
+.mic-status {
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--k-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mic-status[data-state="waiting"] {
+  background: rgba(255, 210, 63, 0.15);
+  color: var(--k-yellow);
+}
+
+.mic-status[data-state="live"] {
+  background: rgba(255, 46, 136, 0.2);
+  color: var(--k-pink);
+}
+
+.mic-volume-label {
+  min-width: 2.8em;
+  text-align: right;
+}
+
 /* Small laptops / tablets: stack the sidebar under the player. */
 @media (max-width: 991.98px) {
   .host-layout {

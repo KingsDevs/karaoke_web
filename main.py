@@ -4,6 +4,8 @@ Run with:
     uvicorn main:app --host 0.0.0.0 --port 8000
 or:
     python main.py
+or, with HTTPS so guests can sing into their phone's microphone:
+    python main.py --https
 """
 
 import asyncio
@@ -14,6 +16,7 @@ import os
 import socket
 import sys
 import time
+import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -33,6 +36,15 @@ from state import KaraokeState, QueueError
 
 load_dotenv()
 
+# HTTPS is on when uvicorn is given a certificate on the command line, or when
+# started with `python main.py` plus --https or HTTPS=true in .env. The uvicorn
+# command can't switch to HTTPS by itself: it sets up TLS before loading this
+# file, so HTTPS=true alone does nothing there (print_banner warns about it).
+HTTPS_REQUESTED = "--https" in sys.argv or os.getenv("HTTPS", "").strip().lower() in ("1", "true", "yes")
+STARTED_WITH_PYTHON = Path(sys.argv[0]).name == "main.py"
+HTTPS_MODE = any(arg.startswith("--ssl-certfile") for arg in sys.argv) or (STARTED_WITH_PYTHON and HTTPS_REQUESTED)
+SCHEME = "https" if HTTPS_MODE else "http"
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("karaoke")
@@ -41,8 +53,11 @@ BASE_DIR = Path(__file__).resolve().parent
 
 VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
 SONG_ID_PATTERN = r"^[a-f0-9]{32}$"
+TOKEN_PATTERN = r"^[a-f0-9]{32}$"
 MAX_NAME_LENGTH = 30
 MAX_QUERY_LENGTH = 100
+MAX_SDP_LENGTH = 30000
+MIC_ANSWER_TIMEOUT = 15
 
 
 # ---------------------------------------------------------------------------
@@ -92,25 +107,36 @@ def guest_url_for(request):
         hostname = get_lan_ip()
     if not hostname:
         return None
+    scheme = request.url.scheme
     port = request.url.port
-    port_part = f":{port}" if port and port != 80 else ""
-    return f"http://{hostname}{port_part}/"
+    default_port = 443 if scheme == "https" else 80
+    port_part = f":{port}" if port and port != default_port else ""
+    return f"{scheme}://{hostname}{port_part}/"
 
 
 def print_banner():
     port = get_port_for_banner()
     ip = get_lan_ip()
-    lines = ["", "=" * 52, "  Karaoke server started.", "", "  Host screen:", f"    http://localhost:{port}/host", ""]
+    lines = ["", "=" * 52, "  Karaoke server started.", "", "  Host screen:", f"    {SCHEME}://localhost:{port}/host", ""]
     if ip:
-        lines += ["  Guest page (phones on the same Wi-Fi):", f"    http://{ip}:{port}/"]
+        lines += ["  Guest page (phones on the same Wi-Fi):", f"    {SCHEME}://{ip}:{port}/"]
     else:
         lines += [
             "  Could not detect this computer's LAN IP address.",
-            "  Find it manually and give guests http://<LAN_IP>:" + port + "/",
+            f"  Find it manually and give guests {SCHEME}://<LAN_IP>:{port}/",
             "    Windows: run 'ipconfig'  (IPv4 Address)",
             "    macOS:   run 'ipconfig getifaddr en0'",
             "    Linux:   run 'hostname -I' or 'ip addr'",
         ]
+    if HTTPS_MODE:
+        lines += ["", "  HTTPS is on (self-signed certificate): browsers will show a",
+                  "  security warning once. Tap 'Advanced' -> 'Proceed' to continue."]
+    elif HTTPS_REQUESTED:
+        lines += ["", "  NOTE: HTTPS=true is set, but this server is plain HTTP because",
+                  "  the uvicorn command can't enable HTTPS from .env. For HTTPS run:",
+                  "    python main.py"]
+    else:
+        lines += ["", "  Phone mics need HTTPS: start with 'python main.py --https'."]
     if os.getenv("YOUTUBE_API_KEY", "").strip() in youtube.PLACEHOLDER_KEYS:
         lines += ["", "  WARNING: YOUTUBE_API_KEY is not set - search will not work.", "  Copy .env.example to .env and add your key."]
     lines += ["=" * 52, ""]
@@ -161,13 +187,31 @@ def client_ip(request):
 class ConnectionManager:
     def __init__(self):
         self.active = set()
+        # Host screens, oldest first. Mic connections go to the newest one.
+        self.hosts = []
 
-    async def connect(self, websocket):
+    async def connect(self, websocket, is_host=False):
         await websocket.accept()
         self.active.add(websocket)
+        if is_host:
+            self.hosts.append(websocket)
 
     def disconnect(self, websocket):
         self.active.discard(websocket)
+        if websocket in self.hosts:
+            self.hosts.remove(websocket)
+
+    async def send_to_host(self, message):
+        """Send a message to the most recently opened host screen. Returns False if none is connected."""
+        if not self.hosts:
+            return False
+        websocket = self.hosts[-1]
+        try:
+            await asyncio.wait_for(websocket.send_text(json.dumps(message)), timeout=5)
+            return True
+        except Exception:
+            self.disconnect(websocket)
+            return False
 
     async def broadcast(self, message):
         text = json.dumps(message)
@@ -220,6 +264,8 @@ FRIENDLY_FIELD_ERRORS = {
     "q": f"Search must be between 1 and {MAX_QUERY_LENGTH} characters.",
     "title": "Song title is too long.",
     "channel": "Channel name is too long.",
+    "owner_token": "Only the person who added this song can use the mic.",
+    "sdp": "Invalid microphone connection request.",
 }
 
 
@@ -262,6 +308,27 @@ class SongRef(BaseModel):
 
 class ClearQueueRequest(BaseModel):
     stop_current: bool = False
+
+
+class MicEnabledRequest(BaseModel):
+    enabled: bool
+
+
+class MicOfferRequest(BaseModel):
+    song_id: str = Field(pattern=SONG_ID_PATTERN)
+    owner_token: str = Field(pattern=TOKEN_PATTERN)
+    sdp: str = Field(min_length=1, max_length=MAX_SDP_LENGTH)
+
+
+class MicAnswerRequest(BaseModel):
+    session_id: str = Field(pattern=SONG_ID_PATTERN)
+    sdp: str = Field(default="", max_length=MAX_SDP_LENGTH)
+    error: str = Field(default="", max_length=200)
+
+
+class MicStopRequest(BaseModel):
+    song_id: str = Field(pattern=SONG_ID_PATTERN)
+    owner_token: str = Field(pattern=TOKEN_PATTERN)
 
 
 # ---------------------------------------------------------------------------
@@ -370,9 +437,77 @@ async def ended(body: SongRef):
     return {"state": snapshot}
 
 
+# ---------------------------------------------------------------------------
+# Phone microphone (WebRTC)
+#
+# The singer's phone and the host screen connect directly to each other with
+# WebRTC; audio never passes through this server. The server only relays the
+# one-time connection setup: the phone POSTs an "offer", the server forwards it
+# to the host screen over its WebSocket, the host POSTs back an "answer", and
+# the server returns that answer as the response to the phone's request.
+# ---------------------------------------------------------------------------
+
+# session_id -> Future that receives the host's answer
+mic_sessions = {}
+
+
+@app.post("/api/mic/enabled")
+async def set_mic_enabled(body: MicEnabledRequest):
+    snapshot = await state.set_mic_enabled(body.enabled)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/mic/offer")
+async def mic_offer(body: MicOfferRequest):
+    singer = await state.check_mic_access(body.song_id, body.owner_token)
+
+    session_id = uuid.uuid4().hex
+    answer = asyncio.get_running_loop().create_future()
+    mic_sessions[session_id] = answer
+    try:
+        delivered = await manager.send_to_host({
+            "type": "mic_offer",
+            "session_id": session_id,
+            "song_id": body.song_id,
+            "singer": singer,
+            "sdp": body.sdp,
+        })
+        if not delivered:
+            return JSONResponse({"detail": "The host screen isn't connected right now."}, status_code=503)
+        result = await asyncio.wait_for(answer, timeout=MIC_ANSWER_TIMEOUT)
+    except asyncio.TimeoutError:
+        return JSONResponse({"detail": "The host screen didn't respond. Try again."}, status_code=504)
+    finally:
+        mic_sessions.pop(session_id, None)
+
+    if result.error or not result.sdp:
+        return JSONResponse({"detail": result.error or "The host screen couldn't connect your mic."}, status_code=409)
+    log.info("%s connected their phone mic", singer)
+    return {"sdp": result.sdp}
+
+
+@app.post("/api/mic/answer")
+async def mic_answer(body: MicAnswerRequest):
+    answer = mic_sessions.get(body.session_id)
+    if answer and not answer.done():
+        answer.set_result(body)
+    return {"ok": True}
+
+
+@app.post("/api/mic/stop")
+async def mic_stop(body: MicStopRequest):
+    try:
+        await state.check_mic_access(body.song_id, body.owner_token)
+    except QueueError:
+        return {"ok": True}  # song already over: the host has closed the mic itself
+    await manager.send_to_host({"type": "mic_stop", "song_id": body.song_id})
+    return {"ok": True}
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    await manager.connect(websocket)
+    await manager.connect(websocket, is_host=websocket.query_params.get("role") == "host")
     try:
         await websocket.send_text(json.dumps(await state.get_state()))
         while True:
@@ -390,4 +525,10 @@ async def websocket_endpoint(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    ssl_options = {}
+    if HTTPS_MODE:
+        from https_cert import ensure_certificate
+
+        cert_file, key_file = ensure_certificate(get_lan_ip())
+        ssl_options = {"ssl_certfile": str(cert_file), "ssl_keyfile": str(key_file)}
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), **ssl_options)
