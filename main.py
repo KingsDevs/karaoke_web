@@ -264,7 +264,7 @@ FRIENDLY_FIELD_ERRORS = {
     "q": f"Search must be between 1 and {MAX_QUERY_LENGTH} characters.",
     "title": "Song title is too long.",
     "channel": "Channel name is too long.",
-    "owner_token": "Only the person who added this song can use the mic.",
+    "owner_token": "You can only change songs you added yourself.",
     "sdp": "Invalid microphone connection request.",
 }
 
@@ -308,6 +308,10 @@ class SongRef(BaseModel):
 
 class ClearQueueRequest(BaseModel):
     stop_current: bool = False
+
+
+class OwnerRequest(BaseModel):
+    owner_token: str = Field(pattern=TOKEN_PATTERN)
 
 
 class MicEnabledRequest(BaseModel):
@@ -423,6 +427,16 @@ async def move_down(song_id: str = PathParam(pattern=SONG_ID_PATTERN)):
     snapshot = await state.move_song(song_id, 1)
     await manager.broadcast(snapshot)
     return {"state": snapshot}
+
+
+@app.post("/api/queue/{song_id}/withdraw")
+async def withdraw_my_song(body: OwnerRequest, song_id: str = PathParam(pattern=SONG_ID_PATTERN)):
+    """Guests: remove your own queued song, or skip your own song while it plays.
+    The owner_token (given only to whoever added the song) proves it's yours."""
+    action, song, snapshot = await state.withdraw_song(song_id, body.owner_token)
+    log.info("%s %s their song %r", song["requested_by"], action, song["title"])
+    await manager.broadcast(snapshot)
+    return {"action": action, "state": snapshot}
 
 
 @app.post("/api/player/skip")

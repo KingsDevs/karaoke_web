@@ -186,6 +186,14 @@ body {
   color: #fff;
 }
 
+.my-song-btn {
+  flex-shrink: 0;
+  min-width: 5.5rem;
+  min-height: 40px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
 .mine-badge {
   background: var(--k-pink);
   font-size: 0.7rem;

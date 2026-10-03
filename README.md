@@ -169,7 +169,14 @@ http://localhost:8000/host
 2. Scan the **QR code** on the host screen, or type the guest URL shown under it, e.g. `http://192.168.1.25:8000/`.
 3. Guests enter their name (the phone remembers it), search for a song, and tap **Add to Queue**.
 
-Songs play in the order they were added. The host and every phone update live without refreshing. If a phone loses Wi-Fi, it shows **Reconnecting…** and catches up automatically when it comes back.
+Songs play in the order they were added. The host and every phone update live without refreshing.
+
+Guests can manage **their own** songs (marked **You** in the queue):
+
+- **Remove:** take back one of your songs that's still waiting.
+- **⏭ Skip my song:** end your song while it's playing, for example if you picked the wrong version.
+
+Both need two taps (**Tap again** to confirm) so a stray tap can't lose a song. Only the phone that added a song can change it. The server checks a secret token it gave that phone when the song was added. The host can still remove or skip any song. If a phone loses Wi-Fi, it shows **Reconnecting…** and catches up automatically when it comes back.
 
 If the server couldn't detect the LAN IP, find it yourself:
 
@@ -297,6 +304,7 @@ Only the phone that added the song can use the mic. When a guest adds a song, th
 | POST | `/api/queue/{song_id}/move-up` | Move a song up one place |
 | POST | `/api/queue/{song_id}/move-down` | Move a song down one place |
 | POST | `/api/queue/clear` | Clear the upcoming queue: `{stop_current: false}` |
+| POST | `/api/queue/{song_id}/withdraw` | Guest takes back **their own** song: removed if queued, skipped if playing. `{owner_token}` |
 | POST | `/api/player/skip` | Skip the current song: `{song_id}` |
 | POST | `/api/player/ended` | Report that the current song finished: `{song_id}` |
 | POST | `/api/mic/enabled` | Host turns phone mics on/off: `{enabled}` |

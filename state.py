@@ -167,6 +167,28 @@ class KaraokeState:
             self._end_current(song_id, "completed")
             return self._snapshot()
 
+    async def withdraw_song(self, song_id, owner_token):
+        """A guest takes back their own song: removed if still queued, skipped if playing.
+        Returns (action, song, snapshot) where action is "removed" or "skipped"."""
+        async with self.lock:
+            if self.current_song and self.current_song["id"] == song_id:
+                song = self.current_song
+            else:
+                song = next((s for s in self.queue if s["id"] == song_id), None)
+            if song is None:
+                raise QueueError("That song is no longer in the queue.", 404)
+            if not secrets.compare_digest(song["owner_token"], owner_token):
+                raise QueueError("You can only change songs you added yourself.", 403)
+
+            if song is self.current_song:
+                self._end_current(song_id, "skipped")
+                action = "skipped"
+            else:
+                self.queue.remove(song)
+                self._changed()
+                action = "removed"
+            return action, public_song(song), self._snapshot()
+
     async def set_mic_enabled(self, enabled):
         async with self.lock:
             if self.mic_enabled != enabled:

@@ -52,7 +52,6 @@
   nameInput.addEventListener("input", () => {
     nameInput.classList.remove("is-invalid");
     saveName(getName());
-    renderQueue(); // highlights "your" songs
   });
 
   // ----- Search -----
@@ -172,7 +171,7 @@
         requested_by: name,
       });
       saveName(name);
-      // Remember the secret token that proves this song is ours (needed for the phone mic).
+      // Remember the secret token that proves this song is ours (Remove/Skip and the phone mic).
       songTokens[data.song.id] = data.song.owner_token;
       saveTokens();
       if (data.position === 0) {
@@ -182,11 +181,102 @@
       }
       pendingAdds.delete(result.video_id);
       sync.accept(data.state);
+      // Redraw even if a newer state already arrived, so the new token shows as "You".
+      if (latestState) renderAll();
     } catch (err) {
       pendingAdds.delete(result.video_id);
       showToast(err.message, err.status === 409 ? "warning" : "danger");
     } finally {
       updateResultButtons();
+    }
+  }
+
+  // ----- Now playing + queue -----
+
+  // ----- My songs: remove a queued song or skip my song while it plays -----
+  //
+  // When a guest adds a song, the server returns a secret owner token for it.
+  // Only this phone has it, so only this phone can remove/skip that song (and
+  // use the phone mic during it).
+
+  let songTokens = loadTokens();
+  // The Remove/Skip button waiting for its confirming second tap, if any.
+  let armed = null; // { songId, until }
+  let armedTimer = null;
+
+  function loadTokens() {
+    try {
+      return JSON.parse(localStorage.getItem(TOKENS_KEY)) || {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveTokens() {
+    try {
+      localStorage.setItem(TOKENS_KEY, JSON.stringify(songTokens));
+    } catch (err) {
+      // Not fatal: the Remove/Skip/mic buttons just won't survive a page reload.
+    }
+  }
+
+  /** Forget tokens for songs that are no longer playing or queued. */
+  function pruneTokens(state) {
+    const ids = new Set(state.queue.map((song) => song.id));
+    if (state.now_playing) ids.add(state.now_playing.id);
+    const stale = Object.keys(songTokens).filter((id) => !ids.has(id));
+    stale.forEach((id) => delete songTokens[id]);
+    if (stale.length) saveTokens();
+  }
+
+  function isMine(song) {
+    return Boolean(songTokens[song.id]);
+  }
+
+  function isArmed(songId) {
+    return Boolean(armed && armed.songId === songId && Date.now() < armed.until);
+  }
+
+  /**
+   * A Remove/Skip button that needs two taps, so a stray tap can't lose a song.
+   * The armed state lives outside the button because the queue is redrawn
+   * whenever anyone changes it.
+   */
+  function withdrawButton(song, label, className) {
+    const confirming = isArmed(song.id);
+    const button = el("button", `btn ${className} ${confirming ? "btn-danger" : "btn-outline-light"}`,
+      confirming ? "Tap again" : label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (isArmed(song.id)) {
+        withdrawSong(song, button);
+        return;
+      }
+      armed = { songId: song.id, until: Date.now() + 3000 };
+      clearTimeout(armedTimer);
+      armedTimer = setTimeout(() => {
+        armed = null;
+        renderNowPlaying();
+        renderQueue();
+      }, 3000);
+      renderNowPlaying();
+      renderQueue();
+    });
+    return button;
+  }
+
+  async function withdrawSong(song, button) {
+    armed = null;
+    clearTimeout(armedTimer);
+    button.disabled = true;
+    button.textContent = "…";
+    try {
+      const data = await api("POST", `/api/queue/${song.id}/withdraw`, { owner_token: songTokens[song.id] });
+      showToast(data.action === "skipped" ? "Skipped your song." : "Removed from the queue.", "info");
+      sync.accept(data.state);
+    } catch (err) {
+      showToast(err.message, "danger");
+      sync.refresh();
     }
   }
 
@@ -206,25 +296,27 @@
     const singer = el("div", "now-singer");
     singer.append("Singer: ", el("strong", null, song.requested_by));
     info.append(singer);
+    if (isMine(song)) info.append(withdrawButton(song, "⏭ Skip my song", "btn-sm mt-2 my-song-btn"));
     nowPlayingEl.replaceChildren(img, info);
   }
 
   function renderQueue() {
     const queue = latestState ? latestState.queue : [];
-    const me = getName().toLowerCase();
     queueCount.textContent = queue.length;
     queueEmpty.classList.toggle("d-none", queue.length > 0);
 
     const items = queue.map((song, index) => {
       const li = el("li", "queue-item");
-      if (me && song.requested_by.toLowerCase() === me) li.classList.add("is-mine");
+      const mine = isMine(song);
+      if (mine) li.classList.add("is-mine");
       li.append(el("span", "queue-pos", String(index + 1)));
       const info = el("div", "queue-info");
       info.append(el("div", "queue-title", song.title));
       const requester = el("div", "queue-requester", song.requested_by);
-      if (li.classList.contains("is-mine")) requester.append(el("span", "badge mine-badge ms-2", "You"));
+      if (mine) requester.append(el("span", "badge mine-badge ms-2", "You"));
       info.append(requester);
       li.append(info);
+      if (mine) li.append(withdrawButton(song, "Remove", "my-song-btn"));
       return li;
     });
     queueList.replaceChildren(...items);
@@ -237,34 +329,8 @@
 
   const micPanel = document.getElementById("micPanel");
   const micSupported = window.isSecureContext && Boolean(navigator.mediaDevices && window.RTCPeerConnection);
-  let songTokens = loadTokens();
   let mic = null; // { songId, stream, pc, audioCtx, meterFrame, wakeLock }
   let micConnecting = false;
-
-  function loadTokens() {
-    try {
-      return JSON.parse(localStorage.getItem(TOKENS_KEY)) || {};
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function saveTokens() {
-    try {
-      localStorage.setItem(TOKENS_KEY, JSON.stringify(songTokens));
-    } catch (err) {
-      // Not fatal: the mic button just won't survive a page reload.
-    }
-  }
-
-  /** Forget tokens for songs that are no longer playing or queued. */
-  function pruneTokens(state) {
-    const ids = new Set(state.queue.map((song) => song.id));
-    if (state.now_playing) ids.add(state.now_playing.id);
-    const stale = Object.keys(songTokens).filter((id) => !ids.has(id));
-    stale.forEach((id) => delete songTokens[id]);
-    if (stale.length) saveTokens();
-  }
 
   function myCurrentSong() {
     const song = latestState && latestState.now_playing;
@@ -439,12 +505,16 @@
 
   window.addEventListener("pagehide", () => stopMic(true));
 
-  const sync = startSync((state) => {
-    latestState = state;
-    pruneTokens(state);
+  function renderAll() {
     renderNowPlaying();
     renderQueue();
     updateResultButtons();
     renderMicPanel();
+  }
+
+  const sync = startSync((state) => {
+    latestState = state;
+    pruneTokens(state);
+    renderAll();
   });
 })();
