@@ -1,0 +1,393 @@
+"""Local-network karaoke server.
+
+Run with:
+    uvicorn main:app --host 0.0.0.0 --port 8000
+or:
+    python main.py
+"""
+
+import asyncio
+import io
+import json
+import logging
+import os
+import socket
+import sys
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from functools import lru_cache
+from pathlib import Path
+
+import qrcode
+from dotenv import load_dotenv
+from fastapi import FastAPI, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field, field_validator
+
+import youtube
+from state import KaraokeState, QueueError
+
+load_dotenv()
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger("karaoke")
+
+BASE_DIR = Path(__file__).resolve().parent
+
+VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
+SONG_ID_PATTERN = r"^[a-f0-9]{32}$"
+MAX_NAME_LENGTH = 30
+MAX_QUERY_LENGTH = 100
+
+
+# ---------------------------------------------------------------------------
+# Networking helpers
+# ---------------------------------------------------------------------------
+
+def get_lan_ip():
+    """Best guess at this computer's LAN IPv4 address, or None."""
+    # Connecting a UDP socket sends no packets; it just makes the OS pick the
+    # network interface it would use, whose address we then read.
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    # Fallback for machines without a default route (e.g. offline Wi-Fi).
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return None
+
+
+def get_port_for_banner():
+    """The port uvicorn was started with (from --port), else $PORT, else 8000."""
+    args = sys.argv[1:]
+    for index, arg in enumerate(args):
+        if arg == "--port" and index + 1 < len(args):
+            return args[index + 1]
+        if arg.startswith("--port="):
+            return arg.split("=", 1)[1]
+    return os.getenv("PORT", "8000")
+
+
+def guest_url_for(request):
+    """The URL guests should open, based on how the host reached this page."""
+    hostname = request.url.hostname
+    if hostname in (None, "localhost", "127.0.0.1", "::1", "0.0.0.0"):
+        hostname = get_lan_ip()
+    if not hostname:
+        return None
+    port = request.url.port
+    port_part = f":{port}" if port and port != 80 else ""
+    return f"http://{hostname}{port_part}/"
+
+
+def print_banner():
+    port = get_port_for_banner()
+    ip = get_lan_ip()
+    lines = ["", "=" * 52, "  Karaoke server started.", "", "  Host screen:", f"    http://localhost:{port}/host", ""]
+    if ip:
+        lines += ["  Guest page (phones on the same Wi-Fi):", f"    http://{ip}:{port}/"]
+    else:
+        lines += [
+            "  Could not detect this computer's LAN IP address.",
+            "  Find it manually and give guests http://<LAN_IP>:" + port + "/",
+            "    Windows: run 'ipconfig'  (IPv4 Address)",
+            "    macOS:   run 'ipconfig getifaddr en0'",
+            "    Linux:   run 'hostname -I' or 'ip addr'",
+        ]
+    if os.getenv("YOUTUBE_API_KEY", "").strip() in youtube.PLACEHOLDER_KEYS:
+        lines += ["", "  WARNING: YOUTUBE_API_KEY is not set - search will not work.", "  Copy .env.example to .env and add your key."]
+    lines += ["=" * 52, ""]
+    print("\n".join(lines), flush=True)
+
+
+@lru_cache(maxsize=16)
+def qr_png(url):
+    image = qrcode.make(url, box_size=10, border=2)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting (tiny, in-memory, keyed by client IP)
+# ---------------------------------------------------------------------------
+
+class RateLimiter:
+    def __init__(self, max_calls, period_seconds):
+        self.max_calls = max_calls
+        self.period = period_seconds
+        self.calls = defaultdict(deque)
+
+    def allow(self, key):
+        now = time.monotonic()
+        calls = self.calls[key]
+        while calls and now - calls[0] > self.period:
+            calls.popleft()
+        if len(calls) >= self.max_calls:
+            return False
+        calls.append(now)
+        return True
+
+
+search_limiter = RateLimiter(max_calls=10, period_seconds=30)
+add_limiter = RateLimiter(max_calls=6, period_seconds=30)
+
+
+def client_ip(request):
+    return request.client.host if request.client else "unknown"
+
+
+# ---------------------------------------------------------------------------
+# WebSocket broadcasting
+# ---------------------------------------------------------------------------
+
+class ConnectionManager:
+    def __init__(self):
+        self.active = set()
+
+    async def connect(self, websocket):
+        await websocket.accept()
+        self.active.add(websocket)
+
+    def disconnect(self, websocket):
+        self.active.discard(websocket)
+
+    async def broadcast(self, message):
+        text = json.dumps(message)
+
+        async def send(websocket):
+            try:
+                await asyncio.wait_for(websocket.send_text(text), timeout=5)
+            except Exception:
+                # Dead or very slow client; it will reconnect and fetch /api/state.
+                self.disconnect(websocket)
+
+        await asyncio.gather(*(send(ws) for ws in list(self.active)))
+
+
+# ---------------------------------------------------------------------------
+# App setup
+# ---------------------------------------------------------------------------
+
+state = KaraokeState()
+manager = ConnectionManager()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    print_banner()
+    yield
+
+
+app = FastAPI(title="Karaoke Night", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+# Changes on each restart so phones don't keep stale cached JS/CSS.
+templates.env.globals["static_version"] = int(time.time())
+
+
+@app.exception_handler(QueueError)
+async def queue_error_handler(request, exc):
+    return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+
+@app.exception_handler(youtube.YouTubeError)
+async def youtube_error_handler(request, exc):
+    return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+
+FRIENDLY_FIELD_ERRORS = {
+    "requested_by": f"Please enter your name (up to {MAX_NAME_LENGTH} characters).",
+    "video_id": "That doesn't look like a valid YouTube video.",
+    "song_id": "Unknown song.",
+    "q": f"Search must be between 1 and {MAX_QUERY_LENGTH} characters.",
+    "title": "Song title is too long.",
+    "channel": "Channel name is too long.",
+}
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc):
+    """Turn Pydantic's error list into one friendly message."""
+    detail = "Invalid request."
+    for error in exc.errors():
+        field = error.get("loc", [None])[-1]
+        if field in FRIENDLY_FIELD_ERRORS:
+            detail = FRIENDLY_FIELD_ERRORS[field]
+            break
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+# ---------------------------------------------------------------------------
+# Request models
+# ---------------------------------------------------------------------------
+
+def _clean_text(value):
+    # Collapse whitespace (including newlines/tabs) and trim.
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class AddSongRequest(BaseModel):
+    video_id: str = Field(pattern=VIDEO_ID_PATTERN)
+    title: str = Field(default="", max_length=200)
+    channel: str = Field(default="", max_length=100)
+    requested_by: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
+
+    @field_validator("title", "channel", "requested_by", mode="before")
+    @classmethod
+    def clean_text(cls, value):
+        return _clean_text(value)
+
+
+class SongRef(BaseModel):
+    song_id: str = Field(pattern=SONG_ID_PATTERN)
+
+
+class ClearQueueRequest(BaseModel):
+    stop_current: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+
+@app.get("/")
+async def guest_page(request: Request):
+    return templates.TemplateResponse(request, "index.html")
+
+
+@app.get("/host")
+async def host_page(request: Request):
+    return templates.TemplateResponse(request, "host.html", {"guest_url": guest_url_for(request)})
+
+
+@app.get("/qr.png")
+async def qr_code(request: Request):
+    url = guest_url_for(request)
+    if not url:
+        return Response(status_code=404)
+    return Response(qr_png(url), media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
+
+@app.get("/api/state")
+async def get_state():
+    return await state.get_state()
+
+
+@app.get("/api/search")
+async def search(request: Request, q: str = Query(min_length=1, max_length=MAX_QUERY_LENGTH)):
+    query = _clean_text(q)
+    if not query:
+        return JSONResponse({"detail": "Type a song name to search."}, status_code=400)
+    if not search_limiter.allow(client_ip(request)):
+        return JSONResponse({"detail": "You're searching very fast! Please wait a few seconds."}, status_code=429)
+    results = await youtube.search_videos(query)
+    return {"query": youtube.build_query(query), "results": results}
+
+
+@app.post("/api/queue")
+async def add_to_queue(request: Request, body: AddSongRequest):
+    if not add_limiter.allow(client_ip(request)):
+        return JSONResponse({"detail": "Slow down a little! Please wait a few seconds before adding more songs."}, status_code=429)
+
+    # Prefer metadata we got from YouTube ourselves over what the browser sent.
+    known = youtube.known_videos.get(body.video_id, {})
+    title = known.get("title") or body.title or "Untitled video"
+    channel = known.get("channel") or body.channel
+
+    song, position, snapshot = await state.add_song(
+        video_id=body.video_id,
+        title=title,
+        channel=channel,
+        duration=known.get("duration"),
+        requested_by=body.requested_by,
+    )
+    log.info("%s added %r (%s)", song["requested_by"], song["title"], song["video_id"])
+    await manager.broadcast(snapshot)
+    return {"song": song, "position": position, "state": snapshot}
+
+
+@app.post("/api/queue/clear")
+async def clear_queue(body: ClearQueueRequest):
+    snapshot = await state.clear_queue(stop_current=body.stop_current)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.delete("/api/queue/{song_id}")
+async def remove_from_queue(song_id: str = PathParam(pattern=SONG_ID_PATTERN)):
+    snapshot = await state.remove_song(song_id)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/queue/{song_id}/move-up")
+async def move_up(song_id: str = PathParam(pattern=SONG_ID_PATTERN)):
+    snapshot = await state.move_song(song_id, -1)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/queue/{song_id}/move-down")
+async def move_down(song_id: str = PathParam(pattern=SONG_ID_PATTERN)):
+    snapshot = await state.move_song(song_id, 1)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/player/skip")
+async def skip(body: SongRef):
+    snapshot = await state.skip_current(body.song_id)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/player/ended")
+async def ended(body: SongRef):
+    snapshot = await state.finish_current(body.song_id)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        await websocket.send_text(json.dumps(await state.get_state()))
+        while True:
+            # Clients send "ping" periodically so both sides notice dead links.
+            if await websocket.receive_text() == "ping":
+                await websocket.send_text('{"type": "pong"}')
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        log.debug("WebSocket closed: %s", exc)
+    finally:
+        manager.disconnect(websocket)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))

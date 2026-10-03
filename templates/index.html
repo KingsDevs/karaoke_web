@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Karaoke Night - Request a Song{% endblock %}
+{% block body_class %}guest-page{% endblock %}
+
+{% block content %}
+<main class="guest-container">
+  <header class="d-flex align-items-center justify-content-between py-3">
+    <h1 class="app-title mb-0">🎤 Karaoke Night</h1>
+    <span class="conn-badge" id="connBadge" data-state="connecting">Connecting…</span>
+  </header>
+
+  <!-- Now playing -->
+  <section class="k-card now-card mb-3" aria-labelledby="nowHeading">
+    <h2 class="section-label" id="nowHeading">Now Playing</h2>
+    <div id="nowPlaying" class="now-playing">
+      <p class="text-secondary mb-0">Loading…</p>
+    </div>
+  </section>
+
+  <!-- Name + search -->
+  <section class="k-card mb-3" aria-label="Request a song">
+    <div class="mb-3">
+      <label for="nameInput" class="form-label fw-semibold">Your Name</label>
+      <input type="text" id="nameInput" class="form-control form-control-lg" maxlength="30"
+             autocomplete="nickname" placeholder="e.g. Sarah" enterkeyhint="done">
+      <div class="invalid-feedback">Please enter your name before adding a song.</div>
+    </div>
+
+    <form id="searchForm" novalidate>
+      <label for="searchInput" class="form-label fw-semibold">Search for a song</label>
+      <input type="search" id="searchInput" class="form-control form-control-lg mb-2" maxlength="100"
+             placeholder="e.g. Perfect, My Way…" autocomplete="off" enterkeyhint="search">
+      <button type="submit" id="searchButton" class="btn btn-accent btn-lg w-100">
+        <span class="spinner-border spinner-border-sm me-2 d-none" id="searchSpinner" aria-hidden="true"></span>
+        <span id="searchButtonText">Search</span>
+      </button>
+    </form>
+  </section>
+
+  <!-- Search results -->
+  <section id="resultsSection" class="mb-3 d-none" aria-labelledby="resultsHeading">
+    <h2 class="section-label px-1" id="resultsHeading">Search Results</h2>
+    <div id="searchMessage"></div>
+    <div id="results" class="row g-3"></div>
+  </section>
+
+  <!-- Upcoming queue -->
+  <section class="k-card mb-4" aria-labelledby="queueHeading">
+    <h2 class="section-label d-flex align-items-center justify-content-between" id="queueHeading">
+      <span>Up Next</span>
+      <span class="badge rounded-pill queue-count" id="queueCount">0</span>
+    </h2>
+    <ol id="queueList" class="queue-list"></ol>
+    <p id="queueEmpty" class="text-secondary mb-0">The queue is empty. Be the first to add a song!</p>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/guest.js?v={{ static_version }}"></script>
+{% endblock %}

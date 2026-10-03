@@ -1,0 +1,155 @@
+"""In-memory karaoke session state.
+
+Everything lives in Python memory. Restarting the server starts a brand new
+karaoke session with an empty queue - this is intentional.
+
+Every mutation happens inside ``self.lock`` and returns a full state snapshot,
+which the routes broadcast to all connected clients.
+"""
+
+import asyncio
+import time
+import uuid
+
+MAX_QUEUE_LENGTH = 200
+
+
+class QueueError(Exception):
+    """A queue operation was rejected. ``message`` is safe to show to users."""
+
+    def __init__(self, message, status_code=400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def thumbnail_url(video_id):
+    return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
+
+
+class KaraokeState:
+    def __init__(self):
+        # Changes on every server start so clients can tell a restart happened.
+        self.session_id = uuid.uuid4().hex
+        # Bumped on every change so clients can ignore out-of-order messages.
+        self.version = 0
+        # The song on screen right now. Never also present in self.queue.
+        self.current_song = None
+        # Upcoming songs, in play order (index 0 plays next).
+        self.queue = []
+        self.lock = asyncio.Lock()
+
+    # ----- helpers (call these only while holding self.lock) -----
+
+    def _snapshot(self):
+        return {
+            "type": "state",
+            "session_id": self.session_id,
+            "version": self.version,
+            "now_playing": dict(self.current_song) if self.current_song else None,
+            "queue": [dict(song) for song in self.queue],
+        }
+
+    def _changed(self):
+        self.version += 1
+
+    def _promote_next_if_idle(self):
+        """If nothing is playing, the first queued song becomes the current song."""
+        if self.current_song is None and self.queue:
+            song = self.queue.pop(0)
+            song["status"] = "playing"
+            song["started_at"] = time.time()
+            self.current_song = song
+
+    def _find_index(self, song_id):
+        for index, song in enumerate(self.queue):
+            if song["id"] == song_id:
+                return index
+        raise QueueError("That song is no longer in the queue.", 404)
+
+    def _end_current(self, song_id, status):
+        """Finish/skip the current song, but only if it is the song the caller
+        expects. This makes double-clicks and duplicate "ended" events harmless:
+        the second request no longer matches and does nothing."""
+        if self.current_song is None or self.current_song["id"] != song_id:
+            return False
+        # Completed/skipped songs are simply dropped from memory.
+        self.current_song["status"] = status
+        self.current_song = None
+        self._promote_next_if_idle()
+        self._changed()
+        return True
+
+    # ----- public API -----
+
+    async def get_state(self):
+        async with self.lock:
+            return self._snapshot()
+
+    async def add_song(self, video_id, title, channel, duration, requested_by):
+        """Append a song. Returns (song, position, snapshot).
+
+        position is 0 if the song started playing immediately, otherwise its
+        1-based position in the upcoming queue."""
+        async with self.lock:
+            if self.current_song and self.current_song["video_id"] == video_id:
+                raise QueueError("This song is playing right now.", 409)
+            if any(song["video_id"] == video_id for song in self.queue):
+                raise QueueError("This song is already in the queue.", 409)
+            if len(self.queue) >= MAX_QUEUE_LENGTH:
+                raise QueueError("The queue is full. Please wait for a few songs to finish.", 409)
+
+            song = {
+                "id": uuid.uuid4().hex,
+                "video_id": video_id,
+                "title": title,
+                "channel": channel,
+                "thumbnail": thumbnail_url(video_id),
+                "duration": duration,
+                "requested_by": requested_by,
+                "status": "queued",
+                "added_at": time.time(),
+            }
+            self.queue.append(song)
+            self._promote_next_if_idle()
+            self._changed()
+
+            if self.current_song is song:
+                position = 0
+            else:
+                position = self.queue.index(song) + 1
+            return dict(song), position, self._snapshot()
+
+    async def remove_song(self, song_id):
+        async with self.lock:
+            self.queue.pop(self._find_index(song_id))
+            self._changed()
+            return self._snapshot()
+
+    async def move_song(self, song_id, offset):
+        """Move a queued song up (offset=-1) or down (offset=+1)."""
+        async with self.lock:
+            index = self._find_index(song_id)
+            new_index = index + offset
+            if 0 <= new_index < len(self.queue):
+                self.queue[index], self.queue[new_index] = self.queue[new_index], self.queue[index]
+                self._changed()
+            return self._snapshot()
+
+    async def clear_queue(self, stop_current=False):
+        async with self.lock:
+            self.queue = []
+            if stop_current:
+                self.current_song = None
+            self._changed()
+            return self._snapshot()
+
+    async def skip_current(self, song_id):
+        async with self.lock:
+            self._end_current(song_id, "skipped")
+            return self._snapshot()
+
+    async def finish_current(self, song_id):
+        async with self.lock:
+            self._end_current(song_id, "completed")
+            return self._snapshot()

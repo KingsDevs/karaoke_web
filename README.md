@@ -1,0 +1,230 @@
+# 🎤 Karaoke Night
+
+A small karaoke app for your local Wi-Fi. One laptop runs the server and plays videos on the big screen. Guests use their phones to search YouTube and add songs to a shared queue.
+
+- **Guests** open `http://<LAPTOP_IP>:8000/` to search for songs and add them to the queue.
+- **The host** opens `http://localhost:8000/host`. This page plays the YouTube videos fullscreen and has the queue controls.
+
+It is built with Python, FastAPI, Jinja2 templates, plain HTML/CSS/JavaScript and Bootstrap served from this folder. It does not use Node.js, npm or any database.
+
+---
+
+## 1. Requirements
+
+- **Python 3.10 or newer.** Check with `python --version` (or `python3 --version`).
+- An **internet connection on the host laptop**. YouTube search and playback need it, but the app's own pages load without it.
+- A **YouTube Data API v3 key**. It is free, and section 7 shows how to get one.
+- Phones and the laptop on the **same Wi-Fi / LAN**.
+
+## 2. Python installation
+
+- **Windows:** install from [python.org](https://www.python.org/downloads/) and tick **"Add Python to PATH"** during setup.
+- **macOS:** `brew install python`, or use the python.org installer.
+- **Linux:** usually already installed. On Debian/Ubuntu you may also need `sudo apt install python3-venv`.
+
+## 3. Create a virtual environment
+
+From inside this project folder:
+
+```bash
+python -m venv .venv
+```
+
+Activate it:
+
+```bash
+# Windows (Command Prompt / PowerShell)
+.venv\Scripts\activate
+
+# Linux / macOS
+source .venv/bin/activate
+```
+
+## 4. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+This installs `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart`, `httpx`, `python-dotenv`, `qrcode` and `pillow`.
+
+## 5. Bootstrap (already included)
+
+Bootstrap 5.3.3 is already in the project, so the app never loads it from a CDN:
+
+```text
+static/css/bootstrap.min.css
+static/js/bootstrap.bundle.min.js
+```
+
+If you ever need to download it again:
+
+1. Download the "Compiled CSS and JS" zip from <https://getbootstrap.com/docs/5.3/getting-started/download/>.
+2. Copy `css/bootstrap.min.css` from the zip to `static/css/bootstrap.min.css`.
+3. Copy `js/bootstrap.bundle.min.js` from the zip to `static/js/bootstrap.bundle.min.js`.
+
+Or download both files from the command line on Linux/macOS:
+
+```bash
+curl -L -o static/css/bootstrap.min.css https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css
+curl -L -o static/js/bootstrap.bundle.min.js https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js
+```
+
+The CDN is only used for this one-time download. The app itself only ever loads Bootstrap from `/static/`.
+
+## 6. Project layout
+
+```text
+karaoke_web/
+├── main.py              # FastAPI app: pages, API routes, WebSocket, QR code, LAN IP
+├── state.py             # KaraokeState: the in-memory queue (all queue logic lives here)
+├── youtube.py           # YouTube Data API search + 10-minute in-memory cache
+├── requirements.txt
+├── .env.example         # copy to .env and add your key
+├── templates/
+│   ├── base.html
+│   ├── index.html       # guest page  (/)
+│   └── host.html        # host screen (/host)
+└── static/
+    ├── css/  bootstrap.min.css, app.css
+    ├── js/   bootstrap.bundle.min.js, common.js, guest.js, host.js
+    └── images/favicon.svg
+```
+
+## 7. Get a YouTube Data API v3 key
+
+1. Go to <https://console.cloud.google.com/> and sign in.
+2. Create a project, or pick an existing one.
+3. Open **APIs & Services → Library**, search for **"YouTube Data API v3"** and click **Enable**.
+4. Open **APIs & Services → Credentials → Create credentials → API key**.
+5. Copy the key. Optionally click **Edit API key → API restrictions** and restrict it to *YouTube Data API v3*.
+
+**Quota:** the free daily quota is 10,000 units. Each search costs about 101 units, which is roughly 95–100 searches a day. Identical searches are cached for 10 minutes and don't use any quota.
+
+## 8. Create `.env`
+
+Copy the example file:
+
+```bash
+# Linux / macOS
+cp .env.example .env
+
+# Windows
+copy .env.example .env
+```
+
+Then edit `.env`:
+
+```text
+YOUTUBE_API_KEY=paste_your_real_key_here
+PORT=8000
+```
+
+- `YOUTUBE_API_KEY` is your key from step 7. Only the Python backend reads it. It is never sent to browsers or written to the logs.
+- `PORT` is only used by `python main.py` and the startup message. When you run `uvicorn ... --port N`, the `--port` value wins.
+- `.env` is listed in `.gitignore`, so **never commit it**.
+- A `YOUTUBE_API_KEY` already set in your shell environment takes priority over the value in `.env`.
+
+## 9. Start the server
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+`--host 0.0.0.0` lets other devices on your network connect. You can also run `python main.py`, which uses `PORT` from `.env`.
+
+At startup the server prints something like:
+
+```text
+====================================================
+  Karaoke server started.
+
+  Host screen:
+    http://localhost:8000/host
+
+  Guest page (phones on the same Wi-Fi):
+    http://192.168.1.25:8000/
+====================================================
+```
+
+## 10. Open the host screen
+
+On the laptop that is connected to the TV or projector, open:
+
+```text
+http://localhost:8000/host
+```
+
+1. Click **▶ START KARAOKE** once. Browsers only allow videos to play with sound after you click something (see section 13).
+2. Press **Fullscreen** to fill the screen. The video, the singer's name, the QR code and the queue all stay visible.
+3. The host controls are **Play/Pause, Restart, Skip, Fullscreen**, plus **↑ / ↓ / ✕** on each queued song and **Clear Queue**. Clear Queue asks for confirmation and only stops the current song if you tick the box.
+
+## 11. Connect phones over Wi-Fi
+
+1. Connect the phones to **the same Wi-Fi network** as the laptop.
+2. Scan the **QR code** on the host screen, or type the guest URL shown under it, e.g. `http://192.168.1.25:8000/`.
+3. Guests enter their name (the phone remembers it), search for a song, and tap **Add to Queue**.
+
+Songs play in the order they were added. The host and every phone update live without refreshing. If a phone loses Wi-Fi, it shows **Reconnecting…** and catches up automatically when it comes back.
+
+If the server couldn't detect the LAN IP, find it yourself:
+
+- Windows: `ipconfig`, then look for "IPv4 Address".
+- macOS: `ipconfig getifaddr en0`.
+- Linux: `hostname -I`.
+
+## 12. Firewall troubleshooting
+
+If the host page works on the laptop but phones can't open the guest page:
+
+- **Windows:** when the "Windows Defender Firewall has blocked some features" prompt appears, allow Python on **Private networks**. Also set your Wi-Fi network profile to *Private*. To add a rule manually, run this in an admin PowerShell:
+  `New-NetFirewallRule -DisplayName "Karaoke 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private`
+- **macOS:** System Settings → Network → Firewall → Options. Allow incoming connections for Python.
+- **Linux (ufw):** `sudo ufw allow 8000/tcp`
+- **Guest Wi-Fi / hotel / office networks** often enable "client isolation", which stops devices from talking to each other. Use a home network or a phone hotspot instead.
+- Check that the phone is on Wi-Fi, not mobile data, and that the URL starts with `http://`, not `https://`.
+- **WSL / VMs / Docker-style virtual adapters** can make the server detect the wrong IP. Use the laptop's real Wi-Fi IP instead.
+
+## 13. YouTube autoplay limitations
+
+- Browsers block video with sound until the user has interacted with the page. That's why the host page starts with a **START KARAOKE** button. After that one click, later songs normally start automatically.
+- If a browser still blocks a video, the host screen shows a big **▶ Resume Playback** button instead of a frozen screen. Click it to continue.
+- Some uploaders don't allow their videos to play in embedded players. Search only shows embeddable videos, but if one still fails, the host screen shows a message and **automatically skips** that song after 3 seconds.
+- The app never downloads, converts or proxies YouTube content. Playback uses the official YouTube embedded player, so YouTube ads may appear.
+- The host screen tells the server a song is finished only when the YouTube player reports `ENDED`. It never guesses from timers.
+- Keep the host tab visible. Some browsers pause media in background tabs.
+
+## 14. Queue state disappears after a restart
+
+There is **no database**. The queue, the current song and the requester names live only in the server's memory, so stopping or restarting the server starts a **brand-new, empty karaoke session**. This is intentional. Open pages reconnect on their own and show the new, empty queue.
+
+---
+
+## How it works (short version)
+
+- **The server is the source of truth.** `state.py` holds `current_song` and a plain Python list `queue`. Every change happens inside an `asyncio.Lock`, so simultaneous requests can't corrupt the queue or create duplicates.
+- **Full-state broadcasts.** After every change, the server sends the whole state (`{"type": "state", "now_playing": ..., "queue": [...]}`) to every page over the `/ws` WebSocket. Pages simply redraw from it. While a page is disconnected, it polls `GET /api/state` instead.
+- **Queue advancement.** When a video ends, the host page sends `POST /api/player/ended` with that song's ID. The server checks that it is still the current song, so duplicate events are ignored. It then moves the next queued song to "now playing" and broadcasts. The host page sees the new `now_playing` and loads that video.
+
+### API
+
+| Method | Route | Purpose |
+| ------ | ----- | ------- |
+| GET | `/api/state` | Current state (now playing + queue) |
+| GET | `/api/search?q=...` | Search YouTube videos (adds "karaoke" to the search unless it already has a word like karaoke/instrumental/minus one) |
+| POST | `/api/queue` | Add a song: `{video_id, title, channel, requested_by}` |
+| DELETE | `/api/queue/{song_id}` | Remove a queued song |
+| POST | `/api/queue/{song_id}/move-up` | Move a song up one place |
+| POST | `/api/queue/{song_id}/move-down` | Move a song down one place |
+| POST | `/api/queue/clear` | Clear the upcoming queue: `{stop_current: false}` |
+| POST | `/api/player/skip` | Skip the current song: `{song_id}` |
+| POST | `/api/player/ended` | Report that the current song finished: `{song_id}` |
+| WS | `/ws` | Live state updates |
+
+### Safeguards
+
+- Names are limited to 30 characters, searches to 100 and titles to 200. Video IDs must be valid 11-character YouTube IDs.
+- The same video can't be added twice while it is playing or queued, and Add buttons are disabled while a request is in flight.
+- Simple per-IP rate limits apply: 10 searches per 30 seconds and 6 song additions per 30 seconds.
+- All user text is rendered with `textContent`, so it is never treated as HTML.
+- There is **no login**. Anyone on the network who knows the `/host` URL can use the host controls. That's fine for a home party, but don't expose this server to the internet.

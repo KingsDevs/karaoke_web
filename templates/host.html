@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}Karaoke Night - Host Screen{% endblock %}
+{% block body_class %}host-page{% endblock %}
+
+{% block content %}
+<div class="host-layout">
+  <main class="host-main">
+    <div class="player-wrap" id="playerWrap">
+      <div id="player"></div>
+
+      <!-- Shown until the host clicks once (browsers block autoplay with sound before a click). -->
+      <div class="player-overlay" id="startOverlay">
+        <button type="button" id="startButton" class="btn btn-accent btn-start">▶ START KARAOKE</button>
+        <p class="overlay-hint mt-3 mb-0">Click once so the browser allows videos to play with sound.</p>
+      </div>
+
+      <!-- Shown when nothing is playing. -->
+      <div class="player-overlay d-none" id="idleOverlay">
+        <div class="idle-icon">🎤</div>
+        <p class="idle-text">Waiting for song requests...</p>
+        <p class="overlay-hint mb-0">Scan the QR code to add a song</p>
+      </div>
+
+      <!-- Shown if the browser blocked playback of a new video. -->
+      <div class="player-overlay overlay-dim d-none" id="resumeOverlay">
+        <button type="button" id="resumeButton" class="btn btn-accent btn-start">▶ Resume Playback</button>
+        <p class="overlay-hint mt-3 mb-0">The browser paused autoplay. Click to continue.</p>
+      </div>
+    </div>
+
+    <section class="now-singing" aria-live="polite">
+      <div class="now-info">
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="section-label mb-0">Now Singing</span>
+          <span class="conn-badge" id="connBadge" data-state="connecting">Connecting…</span>
+        </div>
+        <div class="now-title" id="nowTitle">Waiting for song requests...</div>
+        <div class="now-singer" id="nowSinger"></div>
+      </div>
+      <div class="host-controls">
+        <button type="button" class="btn btn-control" id="playPauseButton" title="Play / Pause">⏯ Play/Pause</button>
+        <button type="button" class="btn btn-control" id="restartButton" title="Restart current song">⟲ Restart</button>
+        <button type="button" class="btn btn-control btn-skip" id="skipButton" title="Skip current song">⏭ Skip</button>
+        <button type="button" class="btn btn-control" id="fullscreenButton" title="Toggle fullscreen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="fullscreenLabel">Fullscreen</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <aside class="host-side">
+    <div class="k-card join-card">
+      {% if guest_url %}
+      <img src="/qr.png" alt="QR code for {{ guest_url }}" class="qr-image" width="132" height="132">
+      <div class="min-w-0">
+        <div class="join-title">Scan to request a song</div>
+        <div class="join-url">{{ guest_url }}</div>
+      </div>
+      {% else %}
+      <div>
+        <div class="join-title">Guest link unavailable</div>
+        <div class="small text-secondary">Couldn't detect this computer's LAN IP. Guests should open
+          <code>http://&lt;LAN_IP&gt;:{{ request.url.port or 80 }}/</code> (see README).</div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="k-card queue-card">
+      <div class="d-flex align-items-center justify-content-between mb-2 gap-2">
+        <h2 class="section-label mb-0 text-nowrap">Up Next <span class="badge rounded-pill queue-count ms-1" id="queueCount">0</span></h2>
+        <button type="button" class="btn btn-sm btn-outline-danger text-nowrap" id="clearQueueButton">Clear Queue</button>
+      </div>
+      <p id="queueEmpty" class="text-secondary mb-0">No songs in the queue yet.</p>
+      <ol id="hostQueue" class="queue-list host-queue"></ol>
+    </div>
+  </aside>
+</div>
+
+<!-- Clear queue confirmation -->
+<div class="modal fade" id="clearModal" tabindex="-1" aria-labelledby="clearModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="clearModalTitle">Clear the queue?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p>This removes <strong>all upcoming songs</strong>. This cannot be undone.</p>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="stopCurrentCheck">
+          <label class="form-check-label" for="stopCurrentCheck">Also stop the song that is playing now</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmClearButton">Clear Queue</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/host.js?v={{ static_version }}"></script>
+{% endblock %}
