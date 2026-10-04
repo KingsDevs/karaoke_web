@@ -465,7 +465,8 @@
         button.textContent = "🎤 Sing with your phone";
         button.addEventListener("click", startMic);
       }
-      micPanel.replaceChildren(el("p", "mic-turn mb-2", "It's your turn! You can sing into your phone."), button);
+      micPanel.replaceChildren(el("p", "mic-turn mb-2", "It's your turn! You can sing into your phone."), button,
+        micSettingsBlock());
     } else if (mode === "live") {
       const row = el("div", "d-flex align-items-center justify-content-between gap-2");
       const status = el("span", "mic-live-label", "Connecting…");
@@ -479,11 +480,134 @@
       level.id = "micLevel";
       meter.append(level);
       micPanel.replaceChildren(row, meter,
-        el("p", "small text-secondary mb-0 mt-2", "Hold the phone close to your mouth and away from the speakers."));
+        el("p", "small text-secondary mb-0 mt-2", "Hold the phone close to your mouth and away from the speakers."),
+        micSettingsBlock());
       updateMicStatus();
     } else {
       micPanel.replaceChildren();
     }
+  }
+
+  // ----- Mic settings (per phone, saved in localStorage) -----
+  //
+  // All off by default: phone "call" processing makes singing sound worse.
+  // But on phones whose mic picks up the speakers (echo/howling), turning these
+  // on often helps - many phones then switch to a close-talking "voice call"
+  // mic mode that hears less of the room.
+
+  const MIC_SETTINGS_KEY = "karaoke_mic_settings";
+  const MIC_OPTIONS = [
+    { key: "echoCancellation", label: "Echo cancellation" },
+    { key: "noiseSuppression", label: "Noise suppression" },
+    { key: "autoGainControl", label: "Auto volume" },
+  ];
+  const supportedConstraints = navigator.mediaDevices && navigator.mediaDevices.getSupportedConstraints
+    ? navigator.mediaDevices.getSupportedConstraints() : {};
+  let micSettings = loadMicSettings();
+  let micSettingsOpen = false;
+
+  function loadMicSettings() {
+    const settings = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    try {
+      const saved = JSON.parse(localStorage.getItem(MIC_SETTINGS_KEY)) || {};
+      for (const key of Object.keys(settings)) {
+        if (typeof saved[key] === "boolean") settings[key] = saved[key];
+      }
+    } catch (err) {
+      // Use the defaults.
+    }
+    return settings;
+  }
+
+  function saveMicSettings() {
+    try {
+      localStorage.setItem(MIC_SETTINGS_KEY, JSON.stringify(micSettings));
+    } catch (err) {
+      // Not fatal: the settings just won't be remembered.
+    }
+  }
+
+  function micConstraints() {
+    return { audio: { ...micSettings }, video: false };
+  }
+
+  /** The "⚙ Mic settings" toggle and its switches, shown in the mic panel. */
+  function micSettingsBlock() {
+    const wrap = el("div", "mic-settings mt-3");
+    const body = el("div", `mic-settings-body${micSettingsOpen ? "" : " d-none"}`);
+    const toggle = el("button", "btn btn-link btn-sm p-0 mic-settings-toggle");
+    toggle.type = "button";
+    const label = () => `⚙ Mic settings ${micSettingsOpen ? "▴" : "▾"}`;
+    toggle.textContent = label();
+    toggle.setAttribute("aria-expanded", String(micSettingsOpen));
+    toggle.addEventListener("click", () => {
+      micSettingsOpen = !micSettingsOpen;
+      body.classList.toggle("d-none", !micSettingsOpen);
+      toggle.textContent = label();
+      toggle.setAttribute("aria-expanded", String(micSettingsOpen));
+    });
+
+    const inputs = [];
+    MIC_OPTIONS.forEach(({ key, label: text }) => {
+      const row = el("div", "form-check form-switch");
+      const input = el("input", "form-check-input");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      input.id = `mic-${key}`;
+      input.checked = micSettings[key];
+      input.disabled = !supportedConstraints[key];
+      const lab = el("label", "form-check-label", text);
+      lab.htmlFor = input.id;
+      if (!supportedConstraints[key]) lab.append(el("span", "text-secondary small", " (not available on this phone)"));
+      input.addEventListener("change", async () => {
+        micSettings = { ...micSettings, [key]: input.checked };
+        saveMicSettings();
+        if (!mic) return; // applied the next time the mic starts
+        inputs.forEach((i) => { i.disabled = true; });
+        await restartCapture();
+        inputs.forEach((i, n) => { i.disabled = !supportedConstraints[MIC_OPTIONS[n].key]; });
+      });
+      inputs.push(input);
+      row.append(input, lab);
+      body.append(row);
+    });
+    body.append(el("p", "small text-secondary mb-0 mt-1",
+      "Hearing echo or howling from the speakers? Turn on Echo cancellation and Noise suppression. " +
+      "They can make singing sound a little less natural, so leave them off if your phone sounds fine. " +
+      "Saved on this phone."));
+    wrap.append(toggle, body);
+    return wrap;
+  }
+
+  /** Apply changed mic settings while singing: swap in a new mic track without reconnecting. */
+  async function restartCapture() {
+    const session = mic;
+    if (!session) return;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+    } catch (err) {
+      // Some phones can't open the mic twice: release the old one and try again.
+      session.stream.getTracks().forEach((track) => track.stop());
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+      } catch (retryErr) {
+        stopMic(true);
+        showToast("Couldn't apply the mic settings. Tap the mic button to start again.", "danger");
+        return;
+      }
+    }
+    if (mic !== session) {
+      stream.getTracks().forEach((track) => track.stop()); // mic was stopped meanwhile
+      return;
+    }
+    const sender = session.pc.getSenders().find((s) => s.track === null || s.track.kind === "audio");
+    await sender.replaceTrack(stream.getAudioTracks()[0]);
+    session.stream.getTracks().forEach((track) => track.stop());
+    session.stream = stream;
+    cancelAnimationFrame(session.meterFrame);
+    startMeter(session);
+    showToast("Mic settings updated.", "info");
   }
 
   function updateMicStatus() {
@@ -507,11 +631,7 @@
     let pc = null;
     try {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          // Phone "call" processing makes singing sound bad, so turn it off.
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-          video: false,
-        });
+        stream = await navigator.mediaDevices.getUserMedia(micConstraints());
       } catch (err) {
         throw new Error(err.name === "NotAllowedError"
           ? "Microphone access was blocked. Allow it in your browser settings and try again."

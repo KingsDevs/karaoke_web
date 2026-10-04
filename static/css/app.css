@@ -610,6 +610,38 @@ body {
   }
 }
 
+.mic-settings-toggle {
+  color: var(--k-cyan);
+  font-weight: 700;
+  text-decoration: none;
+  min-height: 36px;
+}
+
+.mic-settings-body {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mic-settings-body .form-check {
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mic-settings-body .form-check-input {
+  width: 2.4em;
+  height: 1.3em;
+  margin-top: 0;
+}
+
+.mic-settings-body .form-check-input:checked {
+  background-color: var(--k-pink);
+  border-color: var(--k-pink);
+}
+
 .mic-meter {
   height: 10px;
   margin-top: 0.75rem;

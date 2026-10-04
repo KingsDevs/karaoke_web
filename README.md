@@ -260,6 +260,20 @@ In HTTPS mode, plain `http://` links no longer work. Use the `https://` link fro
 3. The host sidebar shows **🎤 *Name* is live**, a **volume slider (0–300%)** and a **Mute** button. The singer's phone shows **● LIVE** and a level meter.
 4. The mic closes automatically when the song ends or is skipped, when the singer taps **Stop mic**, or when the host turns the switch off.
 
+### Phone mic settings (fixing echo / feedback on some phones)
+
+The singer's mic panel has a **⚙ Mic settings** section with three switches. They're **saved on each phone** in its localStorage, so each phone keeps its own setup:
+
+- **Echo cancellation**
+- **Noise suppression**
+- **Auto volume** (automatic gain)
+
+All three are **off by default**, because phone call processing makes singing sound less natural. If a phone causes echo or howling, turn on **Echo cancellation** and **Noise suppression** on that phone. Many phones then switch to a close-talking voice mode that picks up much less of the speakers. Other phones can keep them off.
+
+You can change them while singing: the mic switches over in place without reconnecting. A switch shows "not available on this phone" if that phone's browser doesn't support it.
+
+Other things that reduce feedback: lower the mic volume on the host, use the **Natural** effects preset (echo and reverb make feedback worse), and keep the singer away from the speakers.
+
 ### Measuring the delay
 
 While a singer's mic is live, the host sidebar shows two delay readings. Each is colored by quality: green under 80 ms, yellow under 150 ms, pink above that.
