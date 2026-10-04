@@ -126,6 +126,7 @@ PORT=8000
 - `YOUTUBE_API_KEY` is your key from step 7. Only the Python backend reads it. It is never sent to browsers or written to the logs.
 - `PORT` is only used by `python main.py` and the startup message. When you run `uvicorn ... --port N`, the `--port` value wins.
 - `HTTPS=true` makes `python main.py` serve HTTPS, the same as `python main.py --https`. You need this for the phone mic (section 15).
+- `YOUTUBE_REGION` (optional) is your two-letter country code, e.g. `PH` or `US`. Search then hides videos blocked in your country and favors local results.
 - `.env` is listed in `.gitignore`, so **never commit it**.
 - A `YOUTUBE_API_KEY` already set in your shell environment takes priority over the value in `.env`.
 
@@ -200,7 +201,12 @@ If the host page works on the laptop but phones can't open the guest page:
 
 - Browsers block video with sound until the user has interacted with the page. That's why the host page starts with a **START KARAOKE** button. After that one click, later songs normally start automatically.
 - If a browser still blocks a video, the host screen shows a big **▶ Resume Playback** button instead of a frozen screen. Click it to continue.
-- Some uploaders don't allow their videos to play in embedded players. Search only shows embeddable videos, but if one still fails, the host screen shows a message and **automatically skips** that song after 3 seconds.
+- **"Video unavailable – Watch on YouTube."** Some videos are only allowed to play on youtube.com, often because a record label owns the music. YouTube's search API doesn't say which ones, so the app guards against this in three layers:
+  1. **Search filtering (server).** Results that YouTube's own data marks as non-embeddable, private, age-restricted, or blocked in your country (set `YOUTUBE_REGION`) are left out.
+  2. **Check before adding (guest's phone).** When a guest taps **Add to Queue**, the phone first loads the video in a hidden YouTube player, without playing or downloading it. Blocked videos report an error in about 0.1 s. The guest sees **"Only plays on YouTube"** and can pick another version, and the song never enters the queue. If the check can't run, for example because the phone can't reach YouTube, the song is added anyway.
+  3. **Safety net (host).** If a video still fails when its turn comes, the host shows a message and **automatically skips** it after 3 seconds.
+
+  Any video found unplayable in step 2 or 3 is remembered for the rest of the session: it disappears from everyone's search results and can't be added again.
 - The app never downloads, converts or proxies YouTube content. Playback uses the official YouTube embedded player, so YouTube ads may appear.
 - The host screen tells the server a song is finished only when the YouTube player reports `ENDED`. It never guesses from timers.
 - Keep the host tab visible. Some browsers pause media in background tabs.
@@ -304,6 +310,7 @@ Only the phone that added the song can use the mic. When a guest adds a song, th
 | POST | `/api/queue/{song_id}/move-up` | Move a song up one place |
 | POST | `/api/queue/{song_id}/move-down` | Move a song down one place |
 | POST | `/api/queue/clear` | Clear the upcoming queue: `{stop_current: false}` |
+| POST | `/api/videos/{video_id}/unplayable` | A phone or the host screen reports a video that won't play embedded: `{code}`. Hidden from search and refused in the queue for the session |
 | POST | `/api/queue/{song_id}/withdraw` | Guest takes back **their own** song: removed if queued, skipped if playing. `{owner_token}` |
 | POST | `/api/player/skip` | Skip the current song: `{song_id}` |
 | POST | `/api/player/ended` | Report that the current song finished: `{song_id}` |

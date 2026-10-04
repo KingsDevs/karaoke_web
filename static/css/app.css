@@ -86,6 +86,24 @@ body {
   --bs-btn-disabled-opacity: 1;
 }
 
+.btn-accent.btn-unplayable {
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--k-card-border);
+  --bs-btn-disabled-color: var(--k-muted);
+  --bs-btn-disabled-opacity: 1;
+  font-size: 1rem;
+}
+
+/* Off-screen (not display:none, which stops the player from loading) */
+.yt-check {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 320px;
+  height: 180px;
+  pointer-events: none;
+}
+
 .btn-lg {
   min-height: 52px;
 }

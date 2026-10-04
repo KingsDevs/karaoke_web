@@ -86,6 +86,11 @@
     if (!songId || errorHandledFor === songId) return;
     errorHandledFor = songId;
     console.warn("YouTube player error", event.data);
+    // Removed/private (100) or embedding blocked (101/150): hide it from everyone's searches.
+    const song = latestState && latestState.now_playing;
+    if ([100, 101, 150].includes(event.data) && song && song.id === songId) {
+      api("POST", `/api/videos/${song.video_id}/unplayable`, { code: event.data }).catch(() => {});
+    }
     showToast("This video can't be played here (the uploader may block embedding). Skipping in 3 seconds…", "warning");
     setTimeout(() => {
       if (loadedSongId === songId) skipSong(songId);

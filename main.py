@@ -174,6 +174,7 @@ class RateLimiter:
 
 search_limiter = RateLimiter(max_calls=10, period_seconds=30)
 add_limiter = RateLimiter(max_calls=6, period_seconds=30)
+report_limiter = RateLimiter(max_calls=10, period_seconds=30)
 
 
 def client_ip(request):
@@ -310,6 +311,11 @@ class ClearQueueRequest(BaseModel):
     stop_current: bool = False
 
 
+class UnplayableReport(BaseModel):
+    # YouTube player error code (100 = removed/private, 101/150 = embedding blocked).
+    code: int | None = Field(default=None, ge=0, le=1000)
+
+
 class OwnerRequest(BaseModel):
     owner_token: str = Field(pattern=TOKEN_PATTERN)
 
@@ -379,8 +385,25 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=MAX_Q
     return {"query": youtube.build_query(query), "results": results}
 
 
+UNPLAYABLE_MESSAGE = "This video can only be played on YouTube. Please pick another version."
+
+
+@app.post("/api/videos/{video_id}/unplayable")
+async def report_unplayable(request: Request, body: UnplayableReport, video_id: str = PathParam(pattern=VIDEO_ID_PATTERN)):
+    """A guest's phone (before adding) or the host screen (during playback) found
+    that YouTube won't play this video in an embedded player."""
+    if not report_limiter.allow(client_ip(request)):
+        return JSONResponse({"detail": "Too many reports. Please wait a few seconds."}, status_code=429)
+    youtube.mark_unplayable(video_id, body.code)
+    title = youtube.known_videos.get(video_id, {}).get("title", video_id)
+    log.info("Marked %r as unplayable (YouTube player error %s)", title, body.code)
+    return {"ok": True}
+
+
 @app.post("/api/queue")
 async def add_to_queue(request: Request, body: AddSongRequest):
+    if body.video_id in youtube.unplayable_videos:
+        return JSONResponse({"detail": UNPLAYABLE_MESSAGE, "reason": "unplayable"}, status_code=409)
     if not add_limiter.allow(client_ip(request)):
         return JSONResponse({"detail": "Slow down a little! Please wait a few seconds before adding more songs."}, status_code=429)
 

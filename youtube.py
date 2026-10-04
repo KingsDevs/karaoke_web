@@ -18,6 +18,9 @@ log = logging.getLogger("karaoke.youtube")
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 MAX_RESULTS = 10
+# Ask for more than we show, since some get filtered out as unplayable.
+# A search costs the same quota whether it returns 10 or 25 results.
+FETCH_RESULTS = 25
 CACHE_SECONDS = 10 * 60
 REQUEST_TIMEOUT = 10
 
@@ -31,6 +34,22 @@ search_cache = {}
 # video_id -> {"title", "channel", "duration"} learned from search results, so
 # the queue can use server-side metadata instead of trusting the browser.
 known_videos = {}
+# video_id -> reason. Videos a guest's phone or the host screen found can't be
+# played in an embedded player (e.g. a record label only allows youtube.com).
+# Hidden from searches and refused in the queue for the rest of the session.
+unplayable_videos = {}
+
+
+def mark_unplayable(video_id, reason):
+    if len(unplayable_videos) > 5000:
+        unplayable_videos.clear()
+    unplayable_videos[video_id] = reason
+
+
+def get_region():
+    """Two-letter country code from YOUTUBE_REGION (e.g. PH, US), or None."""
+    region = os.getenv("YOUTUBE_REGION", "").strip().upper()
+    return region if re.fullmatch(r"[A-Z]{2}", region) else None
 
 
 class YouTubeError(Exception):
@@ -79,27 +98,65 @@ def _raise_api_error(response):
     raise YouTubeError("YouTube search is temporarily unavailable.")
 
 
-async def _fetch_durations(client, api_key, results):
-    """Best effort: add durations (costs 1 quota unit). Failure is ignored."""
+def playable_here(details, region):
+    """False if YouTube's own data says the embedded player won't play this video.
+
+    This catches what the API reports (embedding off, private, age-restricted,
+    blocked in our country). It can't see every block - e.g. record labels that
+    only allow youtube.com - so guests' phones also test each song before adding.
+    """
+    status = details.get("status", {})
+    content = details.get("contentDetails", {})
+    if not status.get("embeddable", True):
+        return False
+    if status.get("privacyStatus", "public") not in ("public", "unlisted"):
+        return False
+    if status.get("uploadStatus", "processed") != "processed":
+        return False
+    if content.get("contentRating", {}).get("ytRating") == "ytAgeRestricted":
+        return False  # age-restricted videos never play embedded
+    restriction = content.get("regionRestriction", {})
+    if region and (region in restriction.get("blocked", [])
+                   or ("allowed" in restriction and region not in restriction["allowed"])):
+        return False
+    return True
+
+
+async def _add_details(client, api_key, results):
+    """Add durations and drop videos YouTube says won't play embedded (costs 1 quota unit).
+    If this extra request fails, results are returned unfiltered."""
     if not results:
-        return
+        return results
     try:
         response = await client.get(
             VIDEOS_URL,
-            params={"part": "contentDetails", "id": ",".join(r["video_id"] for r in results)},
+            params={"part": "contentDetails,status", "id": ",".join(r["video_id"] for r in results)},
             headers={"X-Goog-Api-Key": api_key},
         )
         if response.status_code != 200:
-            log.warning("Could not fetch video durations: HTTP %s", response.status_code)
-            return
-        durations = {
-            item["id"]: parse_duration(item.get("contentDetails", {}).get("duration"))
-            for item in response.json().get("items", [])
-        }
-        for result in results:
-            result["duration"] = durations.get(result["video_id"])
+            log.warning("Could not fetch video details: HTTP %s", response.status_code)
+            return results
+        details = {item["id"]: item for item in response.json().get("items", [])}
     except (httpx.HTTPError, ValueError, KeyError) as exc:
-        log.warning("Could not fetch video durations: %s", type(exc).__name__)
+        log.warning("Could not fetch video details: %s", type(exc).__name__)
+        return results
+
+    region = get_region()
+    playable = []
+    for result in results:
+        info = details.get(result["video_id"])
+        if info is None or not playable_here(info, region):
+            continue  # missing from the details = deleted or private
+        result["duration"] = parse_duration(info.get("contentDetails", {}).get("duration"))
+        playable.append(result)
+    if len(playable) < len(results):
+        log.info("Filtered out %d unplayable search results", len(results) - len(playable))
+    return playable
+
+
+def _visible(results):
+    """Hide videos found unplayable this session and keep the first MAX_RESULTS."""
+    return [r for r in results if r["video_id"] not in unplayable_videos][:MAX_RESULTS]
 
 
 async def search_videos(query):
@@ -114,15 +171,18 @@ async def search_videos(query):
     now = time.time()
     cached = search_cache.get(cache_key)
     if cached and now - cached[0] < CACHE_SECONDS:
-        return cached[1]
+        return _visible(cached[1])
 
     params = {
         "part": "snippet",
         "q": final_query,
         "type": "video",  # videos only: no channels or playlists
         "videoEmbeddable": "true",  # must be playable in the embedded player
-        "maxResults": MAX_RESULTS,
+        "maxResults": FETCH_RESULTS,
     }
+    region = get_region()
+    if region:
+        params["regionCode"] = region  # results playable (and relevant) in this country
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
             response = await client.get(SEARCH_URL, params=params, headers={"X-Goog-Api-Key": api_key})
@@ -146,7 +206,7 @@ async def search_videos(query):
                     "duration": None,
                 })
 
-            await _fetch_durations(client, api_key, results)
+            results = await _add_details(client, api_key, results)
     except httpx.HTTPError as exc:
         log.error("Could not connect to YouTube: %s: %s", type(exc).__name__, exc)
         raise YouTubeError("Could not reach YouTube. Check the host's internet connection.")
@@ -168,4 +228,4 @@ async def search_videos(query):
             "channel": result["channel"],
             "duration": result["duration"],
         }
-    return results
+    return _visible(results)

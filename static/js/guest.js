@@ -140,10 +140,108 @@
       const videoId = button.dataset.videoId;
       if (pendingAdds.has(videoId)) return;
       const inQueue = taken.has(videoId);
-      button.disabled = inQueue;
-      button.textContent = inQueue ? "✓ In Queue" : "Add to Queue";
-      button.classList.toggle("btn-added", inQueue);
+      const blocked = unplayableVideos.has(videoId);
+      button.disabled = inQueue || blocked;
+      button.textContent = blocked ? "Only plays on YouTube" : inQueue ? "✓ In Queue" : "Add to Queue";
+      button.classList.toggle("btn-added", inQueue && !blocked);
+      button.classList.toggle("btn-unplayable", blocked);
     });
+  }
+
+  // ----- Playability check (before adding a song) -----
+  //
+  // Some videos are blocked from playing outside youtube.com (record labels
+  // often do this) and YouTube's search API doesn't say which. Loading
+  // ("cueing") the video in a hidden YouTube player tells us in about 0.1 s,
+  // without playing or downloading it: blocked videos report error 150.
+
+  const CHECK_TIMEOUT_MS = 6000;
+  const CUED_GRACE_MS = 400; // wait a moment after "cued" in case an error follows
+  const BLOCKED_ERRORS = [100, 101, 150]; // removed/private, or embedding not allowed
+  const unplayableVideos = new Set();
+  const playableVideos = new Set();
+  let checkPlayerPromise = null;
+  let checkListener = null; // receives the hidden player's events during a check
+  let checkChain = Promise.resolve(); // checks run one at a time
+
+  /** Load YouTube's player script (only when the first song is added) and create the hidden player. */
+  function loadCheckPlayer() {
+    if (!checkPlayerPromise) {
+      checkPlayerPromise = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("YouTube player didn't load")), 10000);
+        const create = () => {
+          const player = new YT.Player("ytCheckPlayer", {
+            width: 320,
+            height: 180,
+            playerVars: { playsinline: 1, origin: location.origin },
+            events: {
+              onReady: () => {
+                clearTimeout(timer);
+                resolve(player);
+              },
+              onStateChange: (event) => checkListener && checkListener("state", event.data),
+              onError: (event) => checkListener && checkListener("error", event.data),
+            },
+          });
+        };
+        if (window.YT && window.YT.Player) {
+          create();
+          return;
+        }
+        window.onYouTubeIframeAPIReady = create;
+        const script = document.createElement("script");
+        script.src = "https://www.youtube.com/iframe_api";
+        script.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("YouTube player didn't load"));
+        };
+        document.head.append(script);
+      }).catch((err) => {
+        checkPlayerPromise = null; // try again next time
+        throw err;
+      });
+    }
+    return checkPlayerPromise;
+  }
+
+  /** Resolves "ok", "blocked", or "unknown" (couldn't check - the song is added anyway). */
+  function checkPlayable(videoId) {
+    if (playableVideos.has(videoId)) return Promise.resolve("ok");
+    const run = async () => {
+      let player;
+      try {
+        player = await loadCheckPlayer();
+      } catch (err) {
+        return "unknown";
+      }
+      return new Promise((resolve) => {
+        let graceTimer = null;
+        const finish = (verdict) => {
+          checkListener = null;
+          clearTimeout(graceTimer);
+          clearTimeout(timeoutTimer);
+          resolve(verdict);
+        };
+        const timeoutTimer = setTimeout(() => finish("unknown"), CHECK_TIMEOUT_MS);
+        checkListener = (kind, value) => {
+          if (kind === "error") finish(BLOCKED_ERRORS.includes(value) ? "blocked" : "unknown");
+          else if (value === YT.PlayerState.CUED && !graceTimer) graceTimer = setTimeout(() => finish("ok"), CUED_GRACE_MS);
+        };
+        player.cueVideoById(videoId);
+      });
+    };
+    const result = checkChain.then(run);
+    checkChain = result.catch(() => {});
+    return result.then((verdict) => {
+      if (verdict === "ok") playableVideos.add(videoId);
+      return verdict;
+    });
+  }
+
+  function markUnplayable(videoId, code) {
+    unplayableVideos.add(videoId);
+    // Tell the server so this video is hidden from everyone's searches.
+    api("POST", `/api/videos/${videoId}/unplayable`, { code }).catch(() => {});
   }
 
   // ----- Add to queue -----
@@ -161,9 +259,16 @@
 
     pendingAdds.add(result.video_id);
     button.disabled = true;
-    button.replaceChildren(el("span", "spinner-border spinner-border-sm me-2"), "Adding…");
+    button.replaceChildren(el("span", "spinner-border spinner-border-sm me-2"), "Checking…");
 
     try {
+      if (await checkPlayable(result.video_id) === "blocked") {
+        markUnplayable(result.video_id, 150);
+        pendingAdds.delete(result.video_id);
+        showToast("This video can only be played on YouTube. Please pick another version.", "warning");
+        return;
+      }
+      button.replaceChildren(el("span", "spinner-border spinner-border-sm me-2"), "Adding…");
       const data = await api("POST", "/api/queue", {
         video_id: result.video_id,
         title: result.title,
@@ -185,13 +290,12 @@
       if (latestState) renderAll();
     } catch (err) {
       pendingAdds.delete(result.video_id);
+      if (err.data && err.data.reason === "unplayable") unplayableVideos.add(result.video_id);
       showToast(err.message, err.status === 409 ? "warning" : "danger");
     } finally {
       updateResultButtons();
     }
   }
-
-  // ----- Now playing + queue -----
 
   // ----- My songs: remove a queued song or skip my song while it plays -----
   //

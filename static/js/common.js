@@ -31,6 +31,7 @@ const Karaoke = (() => {
         : `Something went wrong (error ${response.status}).`;
       const error = new Error(detail);
       error.status = response.status;
+      error.data = data;
       throw error;
     }
     return data;
