@@ -175,6 +175,8 @@ class RateLimiter:
 search_limiter = RateLimiter(max_calls=10, period_seconds=30)
 add_limiter = RateLimiter(max_calls=6, period_seconds=30)
 report_limiter = RateLimiter(max_calls=10, period_seconds=30)
+# Reactions are meant to be tapped a lot; this only stops floods.
+reaction_limiter = RateLimiter(max_calls=25, period_seconds=10)
 
 
 def client_ip(request):
@@ -201,6 +203,18 @@ class ConnectionManager:
         self.active.discard(websocket)
         if websocket in self.hosts:
             self.hosts.remove(websocket)
+
+    async def broadcast_to_hosts(self, message):
+        """Send to every open host screen (e.g. reactions, which only the TV shows)."""
+        text = json.dumps(message)
+
+        async def send(websocket):
+            try:
+                await asyncio.wait_for(websocket.send_text(text), timeout=5)
+            except Exception:
+                self.disconnect(websocket)
+
+        await asyncio.gather(*(send(ws) for ws in list(self.hosts)))
 
     async def send_to_host(self, message):
         """Send a message to the most recently opened host screen. Returns False if none is connected."""
@@ -309,6 +323,23 @@ class SongRef(BaseModel):
 
 class ClearQueueRequest(BaseModel):
     stop_current: bool = False
+
+
+REACTION_EMOJIS = ("👏", "🔥", "😂", "❤️", "🎉")
+
+
+class GapRequest(BaseModel):
+    gap_seconds: int = Field(ge=0, le=60)
+
+
+class ReactionRequest(BaseModel):
+    emoji: str = Field(max_length=8)
+    name: str = Field(default="", max_length=MAX_NAME_LENGTH)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def clean_name(cls, value):
+        return _clean_text(value)
 
 
 class UnplayableReport(BaseModel):
@@ -467,6 +498,31 @@ async def skip(body: SongRef):
     snapshot = await state.skip_current(body.song_id)
     await manager.broadcast(snapshot)
     return {"state": snapshot}
+
+
+@app.post("/api/player/start-now")
+async def start_now(body: SongRef):
+    """End the break before a song early: the singer's "I'm ready" or the host's "Start now"."""
+    snapshot = await state.start_now(body.song_id)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/settings/gap")
+async def set_gap(body: GapRequest):
+    snapshot = await state.set_gap_seconds(body.gap_seconds)
+    await manager.broadcast(snapshot)
+    return {"state": snapshot}
+
+
+@app.post("/api/reactions")
+async def react(request: Request, body: ReactionRequest):
+    if body.emoji not in REACTION_EMOJIS:
+        return JSONResponse({"detail": "Unknown reaction."}, status_code=422)
+    if not reaction_limiter.allow(client_ip(request)):
+        return JSONResponse({"detail": "Easy there! Too many reactions."}, status_code=429)
+    await manager.broadcast_to_hosts({"type": "reaction", "emoji": body.emoji, "name": body.name})
+    return {"ok": True}
 
 
 @app.post("/api/player/ended")

@@ -2,7 +2,7 @@
 "use strict";
 
 (() => {
-  const { api, el, formatDuration, showToast, startSync, waitForIceGathering } = Karaoke;
+  const { api, el, formatDuration, secondsUntil, showToast, startSync, waitForIceGathering } = Karaoke;
 
   const NAME_KEY = "karaoke_name";
   const TOKENS_KEY = "karaoke_song_tokens";
@@ -280,7 +280,7 @@
       songTokens[data.song.id] = data.song.owner_token;
       saveTokens();
       if (data.position === 0) {
-        showToast("Added! Your song is starting now 🎤");
+        showToast("Added! You're up first. Get ready 🎤");
       } else {
         showToast(`Added to queue! You're #${data.position} in the queue.`);
       }
@@ -400,9 +400,105 @@
     const singer = el("div", "now-singer");
     singer.append("Singer: ", el("strong", null, song.requested_by));
     info.append(singer);
+    const countdown = el("div", "now-countdown"); // "Starting in 8s" during the break; updated by the ticker
+    countdown.id = "nowCountdown";
+    info.append(countdown);
     if (isMine(song)) info.append(withdrawButton(song, "⏭ Skip my song", "btn-sm mt-2 my-song-btn"));
     nowPlayingEl.replaceChildren(img, info);
+    updateCountdowns();
   }
+
+  // ----- "You're next" / "It's your turn" + countdown -----
+
+  const turnPanel = document.getElementById("turnPanel");
+  let lastTurnMode = "none";
+
+  function inBreak(song) {
+    return Boolean(song && secondsUntil(song.starts_at || 0) > 0);
+  }
+
+  function vibrate(pattern) {
+    if (navigator.vibrate) navigator.vibrate(pattern); // Android only; iPhones ignore it
+  }
+
+  /** Show the next singer that they're up, and the current singer a countdown with "I'm ready". */
+  function renderTurnPanel() {
+    const song = latestState && latestState.now_playing;
+    const next = latestState && latestState.queue[0];
+    let mode = "none";
+    if (song && isMine(song) && inBreak(song)) mode = "turn";
+    else if (next && isMine(next)) mode = "next";
+
+    turnPanel.classList.toggle("d-none", mode === "none");
+    if (mode !== lastTurnMode) {
+      if (mode === "next") vibrate(200);
+      if (mode === "turn") vibrate([300, 150, 300]);
+      lastTurnMode = mode;
+      turnPanel.dataset.mode = mode;
+      if (mode === "next") {
+        turnPanel.replaceChildren(el("div", "turn-title", "🔜 You're next!"),
+          el("div", "turn-text", "Get ready, your song starts after this one."));
+      } else if (mode === "turn") {
+        const ready = el("button", "btn btn-accent btn-lg w-100 mt-2", "✅ I'm ready, start now");
+        ready.type = "button";
+        ready.addEventListener("click", async () => {
+          ready.disabled = true;
+          try {
+            const data = await api("POST", "/api/player/start-now", { song_id: latestState.now_playing.id });
+            sync.accept(data.state);
+          } catch (err) {
+            ready.disabled = false;
+            showToast(err.message, "danger");
+          }
+        });
+        const count = el("div", "turn-text");
+        count.id = "turnCountdown";
+        turnPanel.replaceChildren(el("div", "turn-title", "🎤 It's your turn!"), count, ready);
+      } else {
+        turnPanel.replaceChildren();
+      }
+    }
+    updateCountdowns();
+  }
+
+  function updateCountdowns() {
+    const song = latestState && latestState.now_playing;
+    const seconds = song && inBreak(song) ? Math.ceil(secondsUntil(song.starts_at)) : 0;
+    const nowCountdown = document.getElementById("nowCountdown");
+    // The singer already sees the countdown in their "It's your turn" panel.
+    if (nowCountdown) nowCountdown.textContent = seconds && !isMine(song) ? `Starting in ${seconds}s` : "";
+    const turnCountdown = document.getElementById("turnCountdown");
+    if (turnCountdown) turnCountdown.textContent = `Your song starts in ${seconds}s. Grab the mic!`;
+  }
+
+  setInterval(() => {
+    if (!latestState) return;
+    updateCountdowns();
+    if (lastTurnMode === "turn" && !inBreak(latestState.now_playing)) renderTurnPanel(); // break over
+  }, 250);
+
+  // ----- Reactions -----
+
+  const reactionBar = document.getElementById("reactionBar");
+  let lastReactionAt = 0;
+
+  function renderReactionBar() {
+    const show = Boolean(latestState && latestState.now_playing);
+    reactionBar.classList.toggle("d-none", !show);
+    document.body.classList.toggle("has-reaction-bar", show);
+  }
+
+  reactionBar.addEventListener("click", (event) => {
+    const button = event.target.closest(".reaction-btn");
+    if (!button) return;
+    if (performance.now() - lastReactionAt < 150) return; // light throttle for frantic tapping
+    lastReactionAt = performance.now();
+    button.classList.remove("pop");
+    void button.offsetWidth; // restart the pop animation
+    button.classList.add("pop");
+    vibrate(10);
+    api("POST", "/api/reactions", { emoji: button.dataset.emoji, name: getName() }).catch(() => {});
+  });
 
   function renderQueue() {
     const queue = latestState ? latestState.queue : [];
@@ -465,7 +561,7 @@
         button.textContent = "🎤 Sing with your phone";
         button.addEventListener("click", startMic);
       }
-      micPanel.replaceChildren(el("p", "mic-turn mb-2", "It's your turn! You can sing into your phone."), button,
+      micPanel.replaceChildren(el("p", "mic-turn mb-2", "You can sing into your phone."), button,
         micSettingsBlock());
     } else if (mode === "live") {
       const row = el("div", "d-flex align-items-center justify-content-between gap-2");
@@ -731,6 +827,8 @@
 
   function renderAll() {
     renderNowPlaying();
+    renderTurnPanel();
+    renderReactionBar();
     renderQueue();
     updateResultButtons();
     renderMicPanel();

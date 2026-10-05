@@ -71,6 +71,14 @@ const Karaoke = (() => {
     new bootstrap.Toast(toast, { delay: variant === "danger" ? 6000 : 3500 }).show();
   }
 
+  // Difference between the server's clock and this device's, from the last state message.
+  let clockOffset = 0;
+
+  /** Seconds until a server timestamp (e.g. a song's "starts_at"); negative once it has passed. */
+  function secondsUntil(serverTimestamp) {
+    return serverTimestamp - (Date.now() / 1000 + clockOffset);
+  }
+
   /** Update a connection indicator badge (data-state drives the CSS colour). */
   function setConnectionBadge(connected) {
     const badge = document.getElementById("connBadge");
@@ -112,6 +120,7 @@ const Karaoke = (() => {
       // Different session: the server restarted, so take the new state as-is.
       if (state.session_id === current.session && state.version < current.version) return;
       current = { session: state.session_id, version: state.version };
+      if (typeof state.server_time === "number") clockOffset = state.server_time - Date.now() / 1000;
       onState(state);
     }
 
@@ -243,5 +252,5 @@ const Karaoke = (() => {
     });
   }
 
-  return { api, el, formatDuration, showToast, startSync, waitForIceGathering };
+  return { api, el, formatDuration, secondsUntil, showToast, startSync, waitForIceGathering };
 })();

@@ -367,7 +367,7 @@ body {
 /* The player is as big as possible while leaving room for the info bar. */
 .player-wrap {
   position: relative;
-  width: min(100%, calc((100vh - 200px) * 16 / 9));
+  width: min(100%, calc((100vh - 260px) * 16 / 9));
   aspect-ratio: 16 / 9;
   margin: 0 auto;
   background: #000;
@@ -578,6 +578,239 @@ body {
   --bs-btn-color: #ff8fb8;
   --bs-btn-hover-bg: var(--k-pink);
   --bs-btn-hover-border-color: var(--k-pink);
+}
+
+/* ---------- Break between songs / up next ---------- */
+
+.countdown-singer {
+  font-size: clamp(1.6rem, 3.4vw, 3.4rem);
+  font-weight: 900;
+  color: var(--k-yellow);
+  margin: 0;
+}
+
+.countdown-title {
+  font-size: clamp(1rem, 1.8vw, 1.6rem);
+  color: var(--k-text);
+  margin: 0.25rem 0 0;
+  max-width: 90%;
+}
+
+.countdown-number {
+  font-size: clamp(4rem, 12vw, 10rem);
+  font-weight: 900;
+  line-height: 1.05;
+  color: var(--k-pink);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 40px rgba(255, 46, 136, 0.5);
+}
+
+.next-up-banner {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: clamp(0.95rem, 1.2vw, 1.25rem);
+  background: rgba(255, 210, 63, 0.15);
+  color: var(--k-yellow);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: mic-pulse 1.6s ease-in-out infinite;
+}
+
+.now-countdown {
+  color: var(--k-yellow);
+  font-weight: 700;
+}
+
+.now-countdown:empty {
+  display: none;
+}
+
+.turn-panel {
+  margin-top: 0.85rem;
+  padding: 0.85rem;
+  border-radius: 12px;
+  background: rgba(255, 210, 63, 0.12);
+  border: 1px solid rgba(255, 210, 63, 0.45);
+}
+
+.turn-panel[data-mode="turn"] {
+  background: rgba(255, 46, 136, 0.15);
+  border-color: var(--k-pink);
+}
+
+.turn-title {
+  font-size: 1.3rem;
+  font-weight: 900;
+  color: var(--k-yellow);
+}
+
+.turn-panel[data-mode="turn"] .turn-title {
+  color: var(--k-pink);
+}
+
+.turn-text {
+  color: var(--k-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Music volume + queue settings (host) ---------- */
+
+.music-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.75rem;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--k-card);
+  border: 1px solid var(--k-card-border);
+  cursor: pointer;
+}
+
+.music-volume .form-range {
+  width: 110px;
+}
+
+.music-volume .form-range::-webkit-slider-thumb {
+  background-color: var(--k-cyan);
+}
+
+.music-volume .form-range::-moz-range-thumb {
+  background-color: var(--k-cyan);
+}
+
+.music-volume-label {
+  min-width: 2.8em;
+  text-align: right;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--k-card-border);
+  color: var(--k-muted);
+}
+
+.queue-settings .form-check-input:checked {
+  background-color: var(--k-pink);
+  border-color: var(--k-pink);
+}
+
+/* ---------- Reactions ---------- */
+
+.reaction-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.reaction-bubble {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: reaction-float 3.2s ease-out forwards;
+}
+
+.reaction-emoji {
+  font-size: clamp(2.2rem, 4vw, 4rem);
+  line-height: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+
+.reaction-name {
+  margin-top: 0.15rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: clamp(0.75rem, 1vw, 1rem);
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+@keyframes reaction-float {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    transform: translate(0, -8%) scale(1.1);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift, 0), -420%) scale(1);
+    opacity: 0;
+  }
+}
+
+.reaction-tally {
+  font-size: clamp(1rem, 1.4vw, 1.5rem);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Guest reaction bar: fixed at the bottom for one-handed tapping */
+.reaction-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1050;
+  display: flex;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+  background: rgba(13, 10, 26, 0.92);
+  border-top: 1px solid var(--k-card-border);
+  backdrop-filter: blur(8px);
+}
+
+.reaction-btn {
+  flex: 1;
+  max-width: 72px;
+  height: 52px;
+  font-size: 1.7rem;
+  line-height: 1;
+  border: 1px solid var(--k-card-border);
+  border-radius: 14px;
+  background: var(--k-card);
+  touch-action: manipulation;
+}
+
+.reaction-btn.pop {
+  animation: reaction-pop 0.25s ease-out;
+}
+
+@keyframes reaction-pop {
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+body.has-reaction-bar .guest-container {
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+}
+
+body.has-reaction-bar .toast-container {
+  bottom: calc(68px + env(safe-area-inset-bottom)) !important;
 }
 
 /* ---------- Phone mic ---------- */

@@ -48,6 +48,8 @@ class KaraokeState:
         self.queue = []
         # Host switch: may the current singer use their phone as a microphone?
         self.mic_enabled = False
+        # Break before each song so the next singer can get ready (0 = none).
+        self.gap_seconds = 10
         self.lock = asyncio.Lock()
 
     # ----- helpers (call these only while holding self.lock) -----
@@ -57,20 +59,25 @@ class KaraokeState:
             "type": "state",
             "session_id": self.session_id,
             "version": self.version,
+            # Lets clients turn "starts_at" into a countdown even if their clock differs.
+            "server_time": time.time(),
             "now_playing": public_song(self.current_song) if self.current_song else None,
             "queue": [public_song(song) for song in self.queue],
             "mic_enabled": self.mic_enabled,
+            "gap_seconds": self.gap_seconds,
         }
 
     def _changed(self):
         self.version += 1
 
     def _promote_next_if_idle(self):
-        """If nothing is playing, the first queued song becomes the current song."""
+        """If nothing is playing, the first queued song becomes the current song.
+        Its video starts at "starts_at", after the break between songs."""
         if self.current_song is None and self.queue:
             song = self.queue.pop(0)
             song["status"] = "playing"
             song["started_at"] = time.time()
+            song["starts_at"] = song["started_at"] + self.gap_seconds
             self.current_song = song
 
     def _find_index(self, song_id):
@@ -188,6 +195,22 @@ class KaraokeState:
                 self._changed()
                 action = "removed"
             return action, public_song(song), self._snapshot()
+
+    async def start_now(self, song_id):
+        """End the break early ("I'm ready" / host "Start now")."""
+        async with self.lock:
+            song = self.current_song
+            if song and song["id"] == song_id and song["starts_at"] > time.time():
+                song["starts_at"] = time.time()
+                self._changed()
+            return self._snapshot()
+
+    async def set_gap_seconds(self, seconds):
+        async with self.lock:
+            if self.gap_seconds != seconds:
+                self.gap_seconds = seconds
+                self._changed()
+            return self._snapshot()
 
     async def set_mic_enabled(self, enabled):
         async with self.lock:

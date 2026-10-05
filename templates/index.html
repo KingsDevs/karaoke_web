@@ -16,6 +16,8 @@
     <div id="nowPlaying" class="now-playing">
       <p class="text-secondary mb-0">Loading…</p>
     </div>
+    <!-- "You're next!" / "It's your turn!" - only shown to that singer. -->
+    <div id="turnPanel" class="turn-panel d-none" aria-live="assertive"></div>
     <!-- Only shown to the current singer when the host has turned phone mics on. -->
     <div id="micPanel" class="mic-panel d-none" aria-live="polite"></div>
   </section>
@@ -60,6 +62,15 @@
   <!-- Off-screen YouTube player used only to check that a video can play here before adding it. -->
   <div class="yt-check" aria-hidden="true"><div id="ytCheckPlayer"></div></div>
 </main>
+
+<!-- Reactions: shown at the bottom of the screen while a song is on. -->
+<nav class="reaction-bar d-none" id="reactionBar" aria-label="Send a reaction to the big screen">
+  <button type="button" class="reaction-btn" data-emoji="👏" aria-label="Applause">👏</button>
+  <button type="button" class="reaction-btn" data-emoji="🔥" aria-label="Fire">🔥</button>
+  <button type="button" class="reaction-btn" data-emoji="😂" aria-label="Laugh">😂</button>
+  <button type="button" class="reaction-btn" data-emoji="❤️" aria-label="Love">❤️</button>
+  <button type="button" class="reaction-btn" data-emoji="🎉" aria-label="Party">🎉</button>
+</nav>
 {% endblock %}
 
 {% block scripts %}

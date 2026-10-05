@@ -163,6 +163,9 @@ http://localhost:8000/host
 1. Click **▶ START KARAOKE** once. Browsers only allow videos to play with sound after you click something (see section 13).
 2. Press **Fullscreen** to fill the screen. The video, the singer's name, the QR code and the queue all stay visible.
 3. The host controls are **Play/Pause, Restart, Skip, Fullscreen**, plus **↑ / ↓ / ✕** on each queued song and **Clear Queue**. Clear Queue asks for confirmation and only stops the current song if you tick the box.
+4. **🎵 Music volume.** The slider next to the controls sets the karaoke video's volume, separately from the singer's phone mic, so you can balance voice against music. It's remembered in this browser.
+5. **Break between songs.** This is at the bottom of the Up Next panel: Off, 5, 10, 15 or 20 s, default 10 s. Before each song the TV shows **"Get ready… 🎤 Sarah"** with a countdown, so the next singer has time to grab the mic. **▶ Start now** (or Play/Pause) ends the break early. In the last 30 seconds of a song, the TV shows **"Next up: Sarah, get ready!"**.
+6. **Reactions.** Guests' emoji taps float up over the video with their name, and a running count shows next to the singer's name. **Reaction sounds** (applause for 👏, a soft pop for the others) can be turned off at the bottom of the Up Next panel.
 
 ## 11. Connect phones over Wi-Fi
 
@@ -171,6 +174,10 @@ http://localhost:8000/host
 3. Guests enter their name (the phone remembers it), search for a song, and tap **Add to Queue**.
 
 Songs play in the order they were added. The host and every phone update live without refreshing.
+
+While a song is on, guests get a **reaction bar** at the bottom of the screen (👏 🔥 😂 ❤️ 🎉). Their taps show up on the TV.
+
+When a guest's song is next, their phone shows **🔜 You're next!**. When it's their turn, it shows **🎤 It's your turn!** with the countdown and an **I'm ready, start now** button. Android phones also vibrate; iPhones don't support that.
 
 Guests can manage **their own** songs (marked **You** in the queue):
 
@@ -328,6 +335,9 @@ Only the phone that added the song can use the mic. When a guest adds a song, th
 | POST | `/api/queue/{song_id}/withdraw` | Guest takes back **their own** song: removed if queued, skipped if playing. `{owner_token}` |
 | POST | `/api/player/skip` | Skip the current song: `{song_id}` |
 | POST | `/api/player/ended` | Report that the current song finished: `{song_id}` |
+| POST | `/api/player/start-now` | End the break before the current song early ("I'm ready" / "Start now"): `{song_id}` |
+| POST | `/api/settings/gap` | Set the break between songs: `{gap_seconds}` (0–60) |
+| POST | `/api/reactions` | Send an emoji reaction to the host screen: `{emoji, name}` |
 | POST | `/api/mic/enabled` | Host turns phone mics on/off: `{enabled}` |
 | POST | `/api/mic/offer` | Singer's phone asks to connect its mic: `{song_id, owner_token, sdp}`. Returns the host's answer |
 | POST | `/api/mic/answer` | Host screen's reply to a mic offer: `{session_id, sdp}` or `{session_id, error}` |

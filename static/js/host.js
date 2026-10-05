@@ -7,13 +7,19 @@
 "use strict";
 
 (() => {
-  const { api, el, showToast, startSync, waitForIceGathering } = Karaoke;
+  const { api, el, secondsUntil, showToast, startSync, waitForIceGathering } = Karaoke;
 
   const startOverlay = document.getElementById("startOverlay");
   const startButton = document.getElementById("startButton");
   const idleOverlay = document.getElementById("idleOverlay");
   const resumeOverlay = document.getElementById("resumeOverlay");
   const resumeButton = document.getElementById("resumeButton");
+  const countdownOverlay = document.getElementById("countdownOverlay");
+  const countdownSinger = document.getElementById("countdownSinger");
+  const countdownTitle = document.getElementById("countdownTitle");
+  const countdownNumber = document.getElementById("countdownNumber");
+  const startNowButton = document.getElementById("startNowButton");
+  const nextUpBanner = document.getElementById("nextUpBanner");
   const nowTitle = document.getElementById("nowTitle");
   const nowSinger = document.getElementById("nowSinger");
   const playPauseButton = document.getElementById("playPauseButton");
@@ -56,6 +62,7 @@
           playerReady = true;
           startButton.disabled = false;
           startButton.textContent = "▶ START KARAOKE";
+          applyMusicVolume();
           syncPlayer();
         },
         onStateChange: onPlayerStateChange,
@@ -116,9 +123,15 @@
   }
 
   /** Make the player match the server's now_playing song. */
+  /** True while the current song is in its "get ready" break (its video hasn't started yet). */
+  function inBreak(song) {
+    return Boolean(song && song.id !== loadedSongId && secondsUntil(song.starts_at || 0) > 0);
+  }
+
   function syncPlayer() {
     const song = latestState && latestState.now_playing;
     idleOverlay.classList.toggle("d-none", !started || Boolean(song));
+    countdownOverlay.classList.toggle("d-none", !started || !inBreak(song));
     if (!started || !playerReady) return;
 
     if (!song) {
@@ -131,13 +144,73 @@
     }
 
     if (song.id !== loadedSongId) {
+      if (inBreak(song)) {
+        // Stop anything still playing (e.g. a skipped song) and count down. The
+        // ticker below calls syncPlayer() again when the break is over.
+        if (loadedSongId) {
+          player.stopVideo();
+          loadedSongId = null;
+        }
+        resumeOverlay.classList.add("d-none");
+        renderCountdown(song);
+        return;
+      }
       loadedSongId = song.id;
       endedReportedFor = null;
       errorHandledFor = null;
       player.loadVideoById(song.video_id);
+      applyMusicVolume();
       checkAutoplay(song.id);
     }
   }
+
+  // ----- Break between songs + "Next up" banner -----
+
+  function renderCountdown(song) {
+    countdownSinger.textContent = `🎤 ${song.requested_by}`;
+    countdownTitle.textContent = song.title;
+    countdownNumber.textContent = String(Math.max(1, Math.ceil(secondsUntil(song.starts_at))));
+  }
+
+  /** During the last 30 seconds of a song, remind the next singer to get ready. */
+  function updateNextUpBanner() {
+    const song = latestState && latestState.now_playing;
+    const next = latestState && latestState.queue[0];
+    let show = false;
+    if (next && song && playerReady && loadedSongId === song.id) {
+      try {
+        const duration = player.getDuration();
+        show = duration > 0 && duration - player.getCurrentTime() <= 30;
+      } catch (err) {
+        show = false;
+      }
+    }
+    nextUpBanner.classList.toggle("d-none", !show);
+    const text = show ? `Next up: ${next.requested_by} — get ready! (${next.title})` : "";
+    if (nextUpBanner.textContent !== text) nextUpBanner.textContent = text;
+  }
+
+  setInterval(() => {
+    const song = latestState && latestState.now_playing;
+    if (started && song && song.id !== loadedSongId) {
+      if (inBreak(song)) renderCountdown(song);
+      else syncPlayer(); // break is over: start the video
+    }
+    updateNextUpBanner();
+  }, 250);
+
+  async function startNow() {
+    const song = latestState && latestState.now_playing;
+    if (!song) return;
+    try {
+      const data = await api("POST", "/api/player/start-now", { song_id: song.id });
+      sync.accept(data.state);
+    } catch (err) {
+      showToast(err.message, "danger");
+    }
+  }
+
+  startNowButton.addEventListener("click", startNow);
 
   /** If the browser blocked playback, show a big Resume button instead of a frozen screen. */
   function checkAutoplay(songId) {
@@ -183,6 +256,10 @@
       return;
     }
     if (!requireSong() || !playerReady) return;
+    if (inBreak(latestState.now_playing)) {
+      startNow(); // Play during the break = start the song now
+      return;
+    }
     const playerState = player.getPlayerState();
     if (playerState === YT.PlayerState.PLAYING || playerState === YT.PlayerState.BUFFERING) {
       player.pauseVideo();
@@ -782,8 +859,159 @@
 
   micMeasureButton.addEventListener("click", measureDelay);
 
+  // ----- Music volume + break setting -----
+
+  const MUSIC_VOLUME_KEY = "karaoke_music_volume";
+  const musicVolume = document.getElementById("musicVolume");
+  const musicVolumeLabel = document.getElementById("musicVolumeLabel");
+  const gapSelect = document.getElementById("gapSelect");
+
+  try {
+    const saved = localStorage.getItem(MUSIC_VOLUME_KEY);
+    if (saved !== null && Number.isFinite(Number(saved))) musicVolume.value = saved;
+  } catch (err) {
+    // Keep the default (100%).
+  }
+
+  /** YouTube's own volume (0-100), separate from the singer's mic volume. */
+  function applyMusicVolume() {
+    musicVolumeLabel.textContent = `${musicVolume.value}%`;
+    if (player && playerReady) player.setVolume(Number(musicVolume.value));
+  }
+
+  musicVolume.addEventListener("input", () => {
+    applyMusicVolume();
+    try {
+      localStorage.setItem(MUSIC_VOLUME_KEY, musicVolume.value);
+    } catch (err) {
+      // Not fatal.
+    }
+  });
+  applyMusicVolume();
+
+  gapSelect.addEventListener("change", async () => {
+    try {
+      const data = await api("POST", "/api/settings/gap", { gap_seconds: Number(gapSelect.value) });
+      sync.accept(data.state);
+    } catch (err) {
+      showToast(err.message, "danger");
+    }
+  });
+
+  function renderGapSetting() {
+    const value = String(latestState.gap_seconds ?? 0);
+    if (![...gapSelect.options].some((option) => option.value === value)) {
+      gapSelect.append(new Option(`${value} s`, value));
+    }
+    gapSelect.value = value;
+  }
+
+  // ----- Reactions from guests' phones -----
+
+  const REACTION_SOUNDS_KEY = "karaoke_reaction_sounds";
+  const reactionLayer = document.getElementById("reactionLayer");
+  const reactionTally = document.getElementById("reactionTally");
+  const reactionSoundToggle = document.getElementById("reactionSoundToggle");
+  let tally = { songId: null, counts: {} };
+  let lastApplause = 0;
+  let lastPop = 0;
+  let noiseBuffer = null;
+
+  try {
+    reactionSoundToggle.checked = localStorage.getItem(REACTION_SOUNDS_KEY) !== "off";
+  } catch (err) {
+    // Keep the default (on).
+  }
+  reactionSoundToggle.addEventListener("change", () => {
+    try {
+      localStorage.setItem(REACTION_SOUNDS_KEY, reactionSoundToggle.checked ? "on" : "off");
+    } catch (err) {
+      // Not fatal.
+    }
+  });
+
+  function onReaction(message) {
+    floatReaction(message.emoji, message.name);
+    countReaction(message.emoji);
+    if (reactionSoundToggle.checked) playReactionSound(message.emoji);
+  }
+
+  function floatReaction(emoji, name) {
+    if (reactionLayer.childElementCount > 40) return; // keep the TV smooth if everyone taps at once
+    const bubble = el("div", "reaction-bubble");
+    bubble.append(el("span", "reaction-emoji", emoji));
+    if (name) bubble.append(el("span", "reaction-name", name));
+    bubble.style.left = `${4 + Math.random() * 88}%`;
+    bubble.style.setProperty("--drift", `${Math.round(Math.random() * 120 - 60)}px`);
+    bubble.addEventListener("animationend", () => bubble.remove());
+    reactionLayer.append(bubble);
+  }
+
+  /** Running count of each emoji for the current song, shown next to the singer's name. */
+  function countReaction(emoji) {
+    const song = latestState && latestState.now_playing;
+    if (!song) return;
+    if (tally.songId !== song.id) tally = { songId: song.id, counts: {} };
+    tally.counts[emoji] = (tally.counts[emoji] || 0) + 1;
+    renderTally();
+  }
+
+  function renderTally() {
+    const song = latestState && latestState.now_playing;
+    if (!song || tally.songId !== song.id) {
+      reactionTally.textContent = "";
+      return;
+    }
+    reactionTally.textContent = Object.entries(tally.counts).map(([emoji, n]) => `${emoji} ${n}`).join("  ");
+  }
+
+  /** Applause for 👏, a soft pop for the others. Made with Web Audio, no sound files. */
+  function playReactionSound(emoji) {
+    if (!audioCtx) return; // audio starts with the START KARAOKE click
+    const now = audioCtx.currentTime;
+    const out = audioCtx.createGain();
+    out.gain.value = 0.25;
+    out.connect(audioCtx.destination);
+    if (emoji === "👏") {
+      if (performance.now() - lastApplause < 600) return;
+      lastApplause = performance.now();
+      if (!noiseBuffer) {
+        noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      for (let i = 0; i < 14; i++) { // a burst of short, slightly random claps
+        const at = now + Math.random() * 0.9;
+        const clap = audioCtx.createBufferSource();
+        clap.buffer = noiseBuffer;
+        const band = audioCtx.createBiquadFilter();
+        band.type = "bandpass";
+        band.frequency.value = 1000 + Math.random() * 1500;
+        const env = audioCtx.createGain();
+        env.gain.setValueAtTime(0.4 + Math.random() * 0.6, at);
+        env.gain.exponentialRampToValueAtTime(0.001, at + 0.06);
+        clap.connect(band).connect(env).connect(out);
+        clap.start(at, Math.random() * 0.5, 0.08);
+      }
+    } else {
+      if (performance.now() - lastPop < 120) return;
+      lastPop = performance.now();
+      const tone = audioCtx.createOscillator();
+      tone.frequency.setValueAtTime(500 + Math.random() * 400, now);
+      tone.frequency.exponentialRampToValueAtTime(1200, now + 0.08);
+      const env = audioCtx.createGain();
+      env.gain.setValueAtTime(0.5, now);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      tone.connect(env).connect(out);
+      tone.start(now);
+      tone.stop(now + 0.13);
+    }
+  }
+
   function onServerMessage(message) {
-    if (message.type === "mic_offer") {
+    if (message.type === "reaction") {
+      onReaction(message);
+    } else if (message.type === "mic_offer") {
       handleMicOffer(message);
     } else if (message.type === "mic_stop" && micSession && micSession.songId === message.song_id) {
       showToast(`${micSession.singer} turned their mic off.`, "info");
@@ -803,6 +1031,8 @@
     latestState = state;
     renderNowPlaying();
     renderQueue();
+    renderGapSetting();
+    renderTally();
     syncPlayer();
     syncMic();
   }, { role: "host", onMessage: onServerMessage });
