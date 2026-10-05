@@ -4,7 +4,7 @@ A small karaoke app for your local Wi-Fi. One laptop runs the server and plays v
 
 - **Guests** open `http://<LAPTOP_IP>:8000/` to search for songs and add them to the queue.
 - **The host** opens `http://localhost:8000/host`. This page plays the YouTube videos fullscreen and has the queue controls.
-- **Optional:** the current singer can sing into their **phone's microphone**, and their voice plays through the host's speakers. See section 15.
+- **Optional mics:** plug a **wired mic** into the host laptop (section 15), and/or let the current singer use their **phone's microphone** (section 16). Either way, the voice plays through the host's speakers.
 
 It is built with Python, FastAPI, Jinja2 templates, plain HTML/CSS/JavaScript and Bootstrap served from this folder. It does not use Node.js, npm or any database.
 
@@ -126,7 +126,7 @@ PORT=8000
 
 - `YOUTUBE_API_KEY` is your key from step 7. Only the Python backend reads it. It is never sent to browsers or written to the logs.
 - `PORT` is only used by `python main.py` and the startup message. When you run `uvicorn ... --port N`, the `--port` value wins.
-- `HTTPS=true` makes `python main.py` serve HTTPS, the same as `python main.py --https`. You need this for the phone mic (section 15).
+- `HTTPS=true` makes `python main.py` serve HTTPS, the same as `python main.py --https`. You need this for the phone mic (section 16); a wired mic doesn't need it.
 - `YOUTUBE_REGION` (optional) is your two-letter country code, e.g. `PH` or `US`. Search then hides videos blocked in your country and favors local results.
 - `.env` is listed in `.gitignore`, so **never commit it**.
 - A `YOUTUBE_API_KEY` already set in your shell environment takes priority over the value in `.env`.
@@ -248,7 +248,21 @@ If the host page works on the laptop but phones can't open the guest page:
 
 There is **no database**. The queue, the current song and the requester names live only in the server's memory, so stopping or restarting the server starts a **brand-new, empty karaoke session**. This is intentional. Open pages reconnect on their own and show the new, empty queue.
 
-## 15. Singing into a phone microphone (optional)
+## 15. Wired mic on the host computer (optional)
+
+You can plug a real microphone into the host laptop (a USB mic, or one on the mic/headset jack) and turn on **Wired mic** in the host sidebar. Its sound is mixed with the music and played through the same speakers.
+
+- **No HTTPS needed.** It works on `http://localhost:8000/host`, because browsers trust `localhost` for mic access. It doesn't work if the host page was opened through the LAN IP over plain `http://`.
+- **Much lower delay than a phone mic**, because there's no Wi-Fi involved. The status shows an estimate, e.g. **On · ≈ 30 ms**. The exact number depends on your computer and speakers.
+- **Volume, Mute and a level meter** are in the sidebar.
+- **🎛 Effects → Wired mic** has:
+  - a **microphone picker**, if several are plugged in;
+  - **Echo cancellation**, **Noise suppression** and **Auto volume** switches, all off by default. If the speakers howl, try **Echo cancellation** first. Because this computer plays the music, it often works better here than on phones (Chrome does this best).
+- **The effects** (echo, reverb, bass/treble, smooth volume) apply to the wired mic and the phone mic alike.
+- **The wired mic and a phone mic can be on at the same time**, which is good for duets.
+- **Settings are saved** in this browser. If the wired mic was on, it turns back on when you press **START KARAOKE**. If the saved microphone isn't plugged in, the default one is used. If the mic is unplugged while on, it switches off and tells you.
+
+## 16. Singing into a phone microphone (optional)
 
 The guest whose song is playing can use their phone as a microphone. The voice goes straight from the phone to the host screen over Wi-Fi using WebRTC (built into browsers), and plays through the laptop's or TV's speakers. The audio never passes through the Python server.
 

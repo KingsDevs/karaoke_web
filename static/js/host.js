@@ -228,6 +228,7 @@
     started = true;
     startOverlay.classList.add("d-none");
     ensureAudio(); // this click also unlocks audio for the singer's phone mic
+    if (wiredSettings.enabled && wiredAvailable) startWired(); // it was on last time
     syncPlayer();
   }
 
@@ -432,11 +433,13 @@
   let micMuted = false;
   let micSession = null; // { songId, singer, pc, audio, source }
 
-  micHint.textContent = micAvailable
-    ? "Keep the singer's phone away from the speakers to avoid feedback."
-    : "Phone mics need HTTPS. Restart the server with: python main.py --https";
+  // Only needed when phone mics can't work; the feedback tips live in the effects panel.
+  micHint.textContent = micAvailable ? "" : "Phone mics need HTTPS. Restart the server with: python main.py --https";
+  micHint.classList.toggle("d-none", micAvailable);
   micToggle.disabled = !micAvailable;
-  document.getElementById("micEffectsButton").disabled = !micAvailable;
+  // Wired mics only need a secure page: localhost counts, even without --https.
+  const wiredAvailable = window.isSecureContext && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  document.getElementById("micEffectsButton").disabled = !micAvailable && !wiredAvailable;
 
   /** Create the audio output. Must run during a click so the browser allows sound. */
   function ensureAudio() {
@@ -446,17 +449,23 @@
       mixer = buildMicChain(audioCtx);
       applyEffects();
       applyMicVolume();
+      applyWiredVolume();
     }
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
   }
 
   /**
-   * phone audio -> input -> bass -> treble -> compressor ─┬─> (dry voice) ──────────┬─> output (volume/mute) -> speakers
-   *                                                     ├─> echo send -> delay ──┤      (delay feeds back into itself)
-   *                                                     └─> reverb send -> reverb ┘
+   * phone mic -> phoneInput -> phoneGain (vol/mute) ─┐
+   * wired mic ---------------> wiredGain (vol/mute) ─┴─> input -> bass -> treble -> compressor ─┬─> (dry voice) ────────┬─> output -> speakers
+   *                                                                                            ├─> echo send -> delay ┤   (delay feeds back into itself)
+   *                                                                                            └─> reverb send -> reverb
+   * The delay test listens to phoneInput only, so a wired mic can't confuse it.
    */
   function buildMicChain(ctx) {
     const nodes = {
+      phoneInput: ctx.createGain(),
+      phoneGain: ctx.createGain(),
+      wiredGain: ctx.createGain(),
       input: ctx.createGain(),
       bass: ctx.createBiquadFilter(),
       treble: ctx.createBiquadFilter(),
@@ -474,6 +483,8 @@
     nodes.treble.frequency.value = 3000;
     nodes.reverb.buffer = makeReverbImpulse(ctx, 2.5);
 
+    nodes.phoneInput.connect(nodes.phoneGain).connect(nodes.input);
+    nodes.wiredGain.connect(nodes.input);
     nodes.input.connect(nodes.bass).connect(nodes.treble).connect(nodes.compressor);
     nodes.compressor.connect(nodes.output);
     nodes.compressor.connect(nodes.echoSend).connect(nodes.echoDelay).connect(nodes.output);
@@ -498,7 +509,7 @@
     micVolumeLabel.textContent = `${micVolume.value}%`;
     micMuteButton.textContent = micMuted ? "Unmute" : "Mute";
     micMuteButton.classList.toggle("active", micMuted);
-    if (mixer) mixer.output.gain.value = micMuted ? 0 : Number(micVolume.value) / 100;
+    if (mixer) mixer.phoneGain.gain.value = micMuted ? 0 : Number(micVolume.value) / 100;
   }
 
   // ----- Mic effects (echo, reverb, EQ, compressor) -----
@@ -672,7 +683,7 @@
       session.audio.srcObject = stream;
       session.audio.play().catch(() => {});
       session.source = audioCtx.createMediaStreamSource(stream);
-      session.source.connect(mixer.input);
+      session.source.connect(mixer.phoneInput);
       // Ask the browser to buffer as little as possible (lower delay).
       if ("jitterBufferTarget" in event.receiver) event.receiver.jitterBufferTarget = 0;
       else if ("playoutDelayHint" in event.receiver) event.receiver.playoutDelayHint = 0;
@@ -704,7 +715,6 @@
 
   const micDelay = document.getElementById("micDelay");
   const micDelayEstimate = document.getElementById("micDelayEstimate");
-  const micDelayBreakdown = document.getElementById("micDelayBreakdown");
   const micDelayResult = document.getElementById("micDelayResult");
   const micMeasureButton = document.getElementById("micMeasureButton");
   const OPUS_FRAME_MS = 20; // the phone sends audio in 20 ms packets
@@ -715,8 +725,9 @@
 
   function resetDelayDisplay() {
     micDelayEstimate.textContent = "…";
-    micDelayBreakdown.textContent = "";
-    micDelayResult.textContent = "Measure plays 3 beeps: hold the singer's phone near the speakers.";
+    micDelayEstimate.title = "";
+    micDelayResult.textContent = "";
+    micDelayResult.title = "";
     micDelayResult.dataset.quality = "";
   }
 
@@ -761,7 +772,8 @@
     const total = parts.reduce((sum, [, ms]) => sum + ms, 0);
     micDelayEstimate.textContent = `≈ ${Math.round(total)} ms`;
     micDelayEstimate.dataset.quality = delayQuality(total);
-    micDelayBreakdown.textContent = parts.map(([name, ms]) => `${name} ${Math.round(ms)}`).join(" · ");
+    // The breakdown is a hover tooltip to keep the sidebar short.
+    micDelayEstimate.title = `Estimated: ${parts.map(([name, ms]) => `${name} ${Math.round(ms)} ms`).join(" + ")}`;
   }
 
   setInterval(updateDelayEstimate, 1000);
@@ -777,7 +789,7 @@
     detector = new AudioWorkletNode(audioCtx, "delay-detector");
     const silent = audioCtx.createGain(); // keeps the detector running without making sound
     silent.gain.value = 0;
-    mixer.input.connect(band).connect(detector).connect(silent).connect(audioCtx.destination);
+    mixer.phoneInput.connect(band).connect(detector).connect(silent).connect(audioCtx.destination);
     return detector;
   }
 
@@ -824,7 +836,7 @@
     micDelayResult.dataset.quality = "";
     micDelayResult.textContent = "Listening for beeps… keep the room quiet.";
 
-    // Pause the song and mute the mic in the speakers so only the beeps are heard.
+    // Pause the song and mute all mics in the speakers so only the beeps are heard.
     const videoWasPlaying = Boolean(player && playerReady && player.getPlayerState() === YT.PlayerState.PLAYING);
     if (videoWasPlaying) player.pauseVideo();
     mixer.output.gain.value = 0;
@@ -839,7 +851,7 @@
     } catch (err) {
       console.warn("Delay measurement failed", err);
     } finally {
-      applyMicVolume();
+      mixer.output.gain.value = 1;
       if (videoWasPlaying && player) player.playVideo();
       measuring = false;
       micMeasureButton.disabled = false;
@@ -853,11 +865,215 @@
     }
     const sorted = [...results].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    micDelayResult.textContent = `Measured: ${median} ms (beeps: ${results.join(" · ")} ms)`;
+    micDelayResult.textContent = `Measured: ${median} ms`;
+    micDelayResult.title = `Beeps: ${results.join(" · ")} ms`;
     micDelayResult.dataset.quality = delayQuality(median);
   }
 
   micMeasureButton.addEventListener("click", measureDelay);
+
+  // ----- Wired mic (plugged into this computer) -----
+  //
+  // Captured right here with getUserMedia and mixed into the same effects as
+  // the phone mic, so both can be used at once (e.g. duets). No Wi-Fi involved,
+  // so the delay is much lower than a phone mic.
+
+  const WIRED_KEY = "karaoke_wired_mic";
+  const wiredToggle = document.getElementById("wiredToggle");
+  const wiredStatus = document.getElementById("wiredStatus");
+  const wiredControls = document.getElementById("wiredControls");
+  const wiredVolume = document.getElementById("wiredVolume");
+  const wiredVolumeLabel = document.getElementById("wiredVolumeLabel");
+  const wiredMuteButton = document.getElementById("wiredMuteButton");
+  const wiredLevel = document.getElementById("wiredLevel");
+  const wiredHint = document.getElementById("wiredHint");
+  const wiredDevice = document.getElementById("wiredDevice");
+  const wiredSwitches = document.querySelectorAll("#micEffects [data-wired]");
+  let wiredSettings = loadWiredSettings();
+  let wired = null; // { stream, source, analyser, frame }
+  let wiredStarting = false;
+  let wiredMuted = false;
+
+  function loadWiredSettings() {
+    const settings = { enabled: false, deviceId: "", volume: 100,
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    try {
+      const saved = JSON.parse(localStorage.getItem(WIRED_KEY)) || {};
+      for (const key of Object.keys(settings)) {
+        if (typeof saved[key] === typeof settings[key]) settings[key] = saved[key];
+      }
+    } catch (err) {
+      // Use the defaults.
+    }
+    return settings;
+  }
+
+  function saveWiredSettings(changes) {
+    wiredSettings = { ...wiredSettings, ...changes };
+    try {
+      localStorage.setItem(WIRED_KEY, JSON.stringify(wiredSettings));
+    } catch (err) {
+      // Not fatal: settings just won't be remembered.
+    }
+  }
+
+  function applyWiredVolume() {
+    wiredVolumeLabel.textContent = `${wiredVolume.value}%`;
+    wiredMuteButton.textContent = wiredMuted ? "Unmute" : "Mute";
+    wiredMuteButton.classList.toggle("active", wiredMuted);
+    if (mixer) mixer.wiredGain.gain.value = wiredMuted ? 0 : Number(wiredVolume.value) / 100;
+  }
+
+  function renderWired() {
+    wiredToggle.checked = Boolean(wired) || wiredStarting;
+    wiredControls.classList.toggle("d-none", !wired);
+    let text = "Off";
+    let stateName = "off";
+    if (wiredStarting) {
+      text = "Starting…";
+      stateName = "waiting";
+    } else if (wired) {
+      // Rough delay: the mic's own buffering + this computer's audio output.
+      const inputLatency = wired.stream.getAudioTracks()[0].getSettings().latency || 0;
+      const ms = Math.round(1000 * (inputLatency + (audioCtx.baseLatency || 0) + (audioCtx.outputLatency || 0)));
+      text = ms ? `On · ≈ ${ms} ms` : "On";
+      stateName = "live";
+    }
+    wiredStatus.textContent = text;
+    wiredStatus.dataset.state = stateName;
+    wiredSwitches.forEach((input) => { input.checked = wiredSettings[input.dataset.wired]; });
+  }
+
+  async function startWired() {
+    if (wiredStarting) return;
+    ensureAudio();
+    if (!mixer) return;
+    stopWired();
+    wiredStarting = true;
+    renderWired();
+    const audio = {
+      echoCancellation: wiredSettings.echoCancellation,
+      noiseSuppression: wiredSettings.noiseSuppression,
+      autoGainControl: wiredSettings.autoGainControl,
+      latency: 0, // ask for the smallest buffer the device allows
+    };
+    if (wiredSettings.deviceId) audio.deviceId = { exact: wiredSettings.deviceId };
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+    } catch (err) {
+      wiredStarting = false;
+      if (err.name === "OverconstrainedError" && wiredSettings.deviceId) {
+        // The saved mic isn't plugged in: fall back to the system default.
+        saveWiredSettings({ deviceId: "" });
+        showToast("The selected microphone wasn't found, so the default one is used.", "warning");
+        return startWired();
+      }
+      saveWiredSettings({ enabled: false });
+      renderWired();
+      showToast(err.name === "NotAllowedError"
+        ? "Microphone access was blocked. Allow it in the browser's site settings (🔒 in the address bar)."
+        : "Couldn't open the microphone. Is it plugged in?", "danger");
+      return;
+    }
+
+    const source = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(mixer.wiredGain);
+    source.connect(analyser);
+    const session = { stream, source, analyser, frame: null };
+    wired = session;
+    wiredStarting = false;
+    stream.getAudioTracks()[0].addEventListener("ended", () => {
+      if (wired !== session) return;
+      stopWired();
+      saveWiredSettings({ enabled: false });
+      renderWired();
+      showToast("The wired mic was disconnected.", "warning");
+    });
+
+    const samples = new Uint8Array(analyser.fftSize);
+    const tick = () => {
+      analyser.getByteTimeDomainData(samples);
+      let peak = 0;
+      for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
+      wiredLevel.style.width = `${Math.min(100, (peak / 128) * 150)}%`;
+      session.frame = requestAnimationFrame(tick);
+    };
+    tick();
+    renderWired();
+    refreshWiredDevices(); // device names become available once access is granted
+  }
+
+  function stopWired() {
+    const session = wired;
+    if (!session) return;
+    wired = null;
+    cancelAnimationFrame(session.frame);
+    session.source.disconnect();
+    session.stream.getTracks().forEach((track) => track.stop());
+    wiredLevel.style.width = "0";
+    renderWired();
+  }
+
+  async function refreshWiredDevices() {
+    if (!wiredAvailable) return;
+    let inputs = [];
+    try {
+      inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "default");
+    } catch (err) {
+      return;
+    }
+    const options = [new Option("System default", "")];
+    inputs.forEach((device, index) => options.push(new Option(device.label || `Microphone ${index + 1}`, device.deviceId)));
+    wiredDevice.replaceChildren(...options);
+    wiredDevice.value = inputs.some((d) => d.deviceId === wiredSettings.deviceId) ? wiredSettings.deviceId : "";
+  }
+
+  wiredVolume.value = wiredSettings.volume;
+  applyWiredVolume();
+  renderWired();
+
+  if (!wiredAvailable) {
+    wiredToggle.disabled = true;
+    wiredDevice.disabled = true;
+    wiredSwitches.forEach((input) => { input.disabled = true; });
+    wiredHint.textContent = "To use a wired mic, open the host screen on this computer at localhost (e.g. http://localhost:8000/host).";
+    wiredHint.classList.remove("d-none");
+  } else {
+    refreshWiredDevices();
+    navigator.mediaDevices.addEventListener("devicechange", refreshWiredDevices);
+  }
+
+  wiredToggle.addEventListener("change", () => {
+    saveWiredSettings({ enabled: wiredToggle.checked });
+    if (wiredToggle.checked) startWired(); // runs during the click, so audio is allowed
+    else stopWired();
+  });
+
+  wiredVolume.addEventListener("input", () => {
+    saveWiredSettings({ volume: Number(wiredVolume.value) });
+    applyWiredVolume();
+  });
+
+  wiredMuteButton.addEventListener("click", () => {
+    wiredMuted = !wiredMuted;
+    applyWiredVolume();
+  });
+
+  wiredDevice.addEventListener("change", () => {
+    saveWiredSettings({ deviceId: wiredDevice.value });
+    if (wired) startWired();
+  });
+
+  wiredSwitches.forEach((input) => {
+    input.addEventListener("change", () => {
+      saveWiredSettings({ [input.dataset.wired]: input.checked });
+      if (wired) startWired(); // reopen the mic with the new processing
+    });
+  });
 
   // ----- Music volume + break setting -----
 

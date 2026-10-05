@@ -631,9 +631,19 @@ body {
 
 .queue-card {
   flex: 1;
-  min-height: 0;
+  min-height: 190px; /* the queue stays usable even when the mic card is tall */
   display: flex;
   flex-direction: column;
+}
+
+/* If everything in the sidebar doesn't fit, it scrolls by itself instead of the whole page. */
+.host-side {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#micDelayResult:empty {
+  display: none;
 }
 
 .host-queue {
@@ -1090,6 +1100,41 @@ body.has-reaction-bar .toast-container {
 .mic-effects .form-check-input:checked {
   background-color: var(--k-pink);
   border-color: var(--k-pink);
+}
+
+.wired-mic {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--k-card-border);
+}
+
+.wired-mic .form-switch {
+  padding-left: 3.4em;
+}
+
+.wired-mic .form-switch .form-check-input {
+  width: 2.6em;
+  height: 1.4em;
+  margin-left: -3.4em;
+  margin-top: 0;
+  cursor: pointer;
+}
+
+.wired-mic .form-check-input:checked {
+  background-color: var(--k-pink);
+  border-color: var(--k-pink);
+}
+
+.wired-mic .form-check-label {
+  font-size: 1.05rem;
+}
+
+.wired-mic .form-range::-webkit-slider-thumb {
+  background-color: var(--k-pink);
+}
+
+.wired-mic .form-range::-moz-range-thumb {
+  background-color: var(--k-pink);
 }
 
 .mic-delay {
