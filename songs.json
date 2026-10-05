@@ -1,0 +1,103 @@
+{
+  "how_to_edit": [
+    "This is the 'Party favorites' list on the guest page. Edit it freely; changes show up without restarting the server.",
+    "Each song needs a title and artist. Tapping it searches YouTube for that song's karaoke versions.",
+    "Optional: add \"video_id\" (the 11 characters after watch?v= in a YouTube link) to show that exact video instantly, with no search.",
+    "Categories appear in this order. An emoji is optional."
+  ],
+  "categories": [
+    {
+      "name": "Party Starters",
+      "emoji": "🎉",
+      "songs": [
+        { "title": "Dancing Queen", "artist": "ABBA" },
+        { "title": "I Wanna Dance with Somebody", "artist": "Whitney Houston" },
+        { "title": "Don't Stop Me Now", "artist": "Queen" },
+        { "title": "Uptown Funk", "artist": "Mark Ronson ft. Bruno Mars" },
+        { "title": "Shut Up and Dance", "artist": "Walk the Moon" },
+        { "title": "September", "artist": "Earth, Wind & Fire" },
+        { "title": "Wannabe", "artist": "Spice Girls" },
+        { "title": "Livin' on a Prayer", "artist": "Bon Jovi" }
+      ]
+    },
+    {
+      "name": "Power Ballads",
+      "emoji": "💔",
+      "songs": [
+        { "title": "My Heart Will Go On", "artist": "Celine Dion" },
+        { "title": "I Will Always Love You", "artist": "Whitney Houston" },
+        { "title": "Total Eclipse of the Heart", "artist": "Bonnie Tyler" },
+        { "title": "Without You", "artist": "Mariah Carey" },
+        { "title": "Someone Like You", "artist": "Adele" },
+        { "title": "Un-Break My Heart", "artist": "Toni Braxton" },
+        { "title": "I Don't Want to Miss a Thing", "artist": "Aerosmith" }
+      ]
+    },
+    {
+      "name": "Timeless Classics",
+      "emoji": "🕺",
+      "songs": [
+        { "title": "My Way", "artist": "Frank Sinatra", "video_id": "c7qAHxBt-z4" },
+        { "title": "Bohemian Rhapsody", "artist": "Queen" },
+        { "title": "Can't Help Falling in Love", "artist": "Elvis Presley" },
+        { "title": "Sweet Caroline", "artist": "Neil Diamond" },
+        { "title": "Hotel California", "artist": "Eagles" },
+        { "title": "Hey Jude", "artist": "The Beatles" },
+        { "title": "Take Me Home, Country Roads", "artist": "John Denver" }
+      ]
+    },
+    {
+      "name": "90s & 2000s",
+      "emoji": "📼",
+      "songs": [
+        { "title": "I Want It That Way", "artist": "Backstreet Boys" },
+        { "title": "...Baby One More Time", "artist": "Britney Spears" },
+        { "title": "Wonderwall", "artist": "Oasis" },
+        { "title": "Mr. Brightside", "artist": "The Killers" },
+        { "title": "Bye Bye Bye", "artist": "NSYNC" },
+        { "title": "Complicated", "artist": "Avril Lavigne" },
+        { "title": "Umbrella", "artist": "Rihanna" }
+      ]
+    },
+    {
+      "name": "Modern Hits",
+      "emoji": "🎶",
+      "songs": [
+        { "title": "Perfect", "artist": "Ed Sheeran" },
+        { "title": "Someone You Loved", "artist": "Lewis Capaldi" },
+        { "title": "Flowers", "artist": "Miley Cyrus" },
+        { "title": "drivers license", "artist": "Olivia Rodrigo" },
+        { "title": "Anti-Hero", "artist": "Taylor Swift" },
+        { "title": "Espresso", "artist": "Sabrina Carpenter" }
+      ]
+    },
+    {
+      "name": "Duets",
+      "emoji": "💑",
+      "songs": [
+        { "title": "Shallow", "artist": "Lady Gaga & Bradley Cooper" },
+        { "title": "Die With A Smile", "artist": "Lady Gaga & Bruno Mars" },
+        { "title": "Endless Love", "artist": "Diana Ross & Lionel Richie" },
+        { "title": "A Whole New World", "artist": "Peabo Bryson & Regina Belle" },
+        { "title": "Islands in the Stream", "artist": "Kenny Rogers & Dolly Parton" },
+        { "title": "Don't Go Breaking My Heart", "artist": "Elton John & Kiki Dee" }
+      ]
+    },
+    {
+      "name": "OPM Favorites",
+      "emoji": "🇵🇭",
+      "songs": [
+        { "title": "Kahit Maputi Na Ang Buhok Ko", "artist": "Rey Valera" },
+        { "title": "Ang Huling El Bimbo", "artist": "Eraserheads" },
+        { "title": "Pare Ko", "artist": "Eraserheads" },
+        { "title": "Torete", "artist": "Moonstar88" },
+        { "title": "Tadhana", "artist": "Up Dharma Down" },
+        { "title": "Hawak Kamay", "artist": "Yeng Constantino" },
+        { "title": "Kilometro", "artist": "Sarah Geronimo" },
+        { "title": "Muling Ibalik", "artist": "Callalily" },
+        { "title": "Buwan", "artist": "Juan Karlos" },
+        { "title": "Bakit Ngayon Ka Lang", "artist": "Ogie Alcasid" }
+      ]
+    }
+  ]
+}

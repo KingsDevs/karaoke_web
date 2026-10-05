@@ -274,6 +274,103 @@ body {
   font-size: 1.05rem;
 }
 
+.favorites-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k-text);
+  font-size: 1.05rem;
+  text-align: left;
+}
+
+.favorites-toggle strong {
+  color: var(--k-yellow);
+}
+
+.favorites-caret {
+  color: var(--k-cyan);
+  transition: transform 0.2s;
+}
+
+#favoritesSection.open .favorites-caret {
+  transform: rotate(180deg);
+}
+
+/* Category chips scroll sideways on narrow phones */
+.favorite-chips {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.75rem 0 0.5rem;
+  scrollbar-width: none;
+}
+
+.favorite-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.favorite-chip {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--k-card-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--k-text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.favorite-chip.active {
+  background: var(--k-pink);
+  border-color: var(--k-pink);
+  color: #fff;
+}
+
+.favorite-songs {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.favorite-song {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.5rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--k-card-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--k-text);
+  text-align: left;
+}
+
+.favorite-song:active {
+  background: rgba(255, 46, 136, 0.15);
+}
+
+.favorite-title {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.favorite-artist {
+  color: var(--k-muted);
+  font-size: 0.875rem;
+}
+
+@media (min-width: 768px) {
+  .favorite-songs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .result-card {
   background: var(--k-card);
   border: 1px solid var(--k-card-border);

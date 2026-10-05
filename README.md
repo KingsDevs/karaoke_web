@@ -81,6 +81,7 @@ karaoke_web/
 ├── state.py             # KaraokeState: the in-memory queue (all queue logic lives here)
 ├── youtube.py           # YouTube Data API search + 10-minute in-memory cache
 ├── https_cert.py        # creates a self-signed HTTPS certificate (phone mic)
+├── songs.json           # "Party favorites" suggestions shown to guests (edit freely)
 ├── requirements.txt
 ├── .env.example         # copy to .env and add your key
 ├── certs/               # created by --https mode (not committed)
@@ -174,6 +175,31 @@ http://localhost:8000/host
 3. Guests enter their name (the phone remembers it), search for a song, and tap **Add to Queue**.
 
 Songs play in the order they were added. The host and every phone update live without refreshing.
+
+### Party favorites (`songs.json`)
+
+Under the search box, guests can open **💡 Need ideas? Party favorites**: song suggestions grouped into categories like Party Starters, Power Ballads, Duets and OPM Favorites. Tapping a song searches YouTube for its karaoke versions, so the guest can pick one.
+
+The list lives in **`songs.json`** in the project folder. Edit it any time; phones get the new list the next time they open the section, with no restart needed:
+
+```json
+{
+  "categories": [
+    {
+      "name": "Party Starters",
+      "emoji": "🎉",
+      "songs": [
+        { "title": "Dancing Queen", "artist": "ABBA" },
+        { "title": "My Way", "artist": "Frank Sinatra", "video_id": "c7qAHxBt-z4" }
+      ]
+    }
+  ]
+}
+```
+
+- `title` is required; `artist` and the category `emoji` are optional.
+- `video_id` is optional: the 11 characters after `watch?v=` in a YouTube link. With it, tapping the song shows that exact video instantly, without a search, which also saves search quota. Add IDs for versions you know play well.
+- If the file has a mistake, such as broken JSON, the app keeps using the last good version and logs the error. Entries that don't make sense are skipped.
 
 While a song is on, guests get a **reaction bar** at the bottom of the screen (👏 🔥 😂 ❤️ 🎉). Their taps show up on the TV.
 
@@ -325,6 +351,7 @@ Only the phone that added the song can use the mic. When a guest adds a song, th
 | Method | Route | Purpose |
 | ------ | ----- | ------- |
 | GET | `/api/state` | Current state (now playing + queue) |
+| GET | `/api/favorites` | The "Party favorites" list from `songs.json` |
 | GET | `/api/search?q=...` | Search YouTube videos (adds "karaoke" to the search unless it already has a word like karaoke/instrumental/minus one) |
 | POST | `/api/queue` | Add a song: `{video_id, title, channel, requested_by}` |
 | DELETE | `/api/queue/{song_id}` | Remove a queued song |

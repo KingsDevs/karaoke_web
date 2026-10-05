@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import time
@@ -141,6 +142,54 @@ def print_banner():
         lines += ["", "  WARNING: YOUTUBE_API_KEY is not set - search will not work.", "  Copy .env.example to .env and add your key."]
     lines += ["=" * 52, ""]
     print("\n".join(lines), flush=True)
+
+
+FAVORITES_FILE = BASE_DIR / "songs.json"
+_favorites_cache = {"mtime": None, "data": {"categories": []}}
+
+
+def _short_text(value, limit):
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def load_favorites():
+    """The 'Party favorites' list from songs.json, re-read whenever the file changes.
+    Bad entries are skipped rather than breaking the page."""
+    try:
+        mtime = FAVORITES_FILE.stat().st_mtime
+    except OSError:
+        return {"categories": []}
+    if mtime == _favorites_cache["mtime"]:
+        return _favorites_cache["data"]
+    try:
+        raw = json.loads(FAVORITES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.error("Could not read songs.json: %s", exc)
+        return _favorites_cache["data"]  # keep the last good version
+
+    categories = []
+    for category in raw.get("categories", []) if isinstance(raw, dict) else []:
+        if not isinstance(category, dict):
+            continue
+        songs = []
+        for song in category.get("songs", []):
+            if not isinstance(song, dict):
+                continue
+            title, artist = _short_text(song.get("title"), 100), _short_text(song.get("artist"), 100)
+            if not title:
+                continue
+            entry = {"title": title, "artist": artist}
+            video_id = song.get("video_id")
+            if isinstance(video_id, str) and re.fullmatch(VIDEO_ID_PATTERN, video_id):
+                entry["video_id"] = video_id
+            songs.append(entry)
+        name = _short_text(category.get("name"), 40)
+        if name and songs:
+            categories.append({"name": name, "emoji": _short_text(category.get("emoji"), 8), "songs": songs})
+
+    _favorites_cache.update(mtime=mtime, data={"categories": categories})
+    log.info("Loaded %d favorite songs from songs.json", sum(len(c["songs"]) for c in categories))
+    return _favorites_cache["data"]
 
 
 @lru_cache(maxsize=16)
@@ -403,6 +452,11 @@ async def qr_code(request: Request):
 @app.get("/api/state")
 async def get_state():
     return await state.get_state()
+
+
+@app.get("/api/favorites")
+async def favorites():
+    return load_favorites()
 
 
 @app.get("/api/search")

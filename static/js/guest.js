@@ -97,6 +97,79 @@
     }
   });
 
+  // ----- Party favorites (songs.json) -----
+
+  const favoritesSection = document.getElementById("favoritesSection");
+  const favoritesToggle = document.getElementById("favoritesToggle");
+  const favoritesBody = document.getElementById("favoritesBody");
+  const favoriteChips = document.getElementById("favoriteChips");
+  const favoriteSongs = document.getElementById("favoriteSongs");
+  let favoriteCategories = [];
+  let selectedCategory = 0;
+
+  async function loadFavorites() {
+    try {
+      favoriteCategories = (await api("GET", "/api/favorites")).categories;
+    } catch (err) {
+      favoriteCategories = [];
+    }
+    // Hide the whole section if songs.json is missing or empty.
+    favoritesSection.classList.toggle("d-none", favoriteCategories.length === 0);
+    selectedCategory = 0;
+    renderFavorites();
+  }
+
+  favoritesToggle.addEventListener("click", () => {
+    const open = favoritesBody.classList.toggle("d-none") === false;
+    favoritesToggle.setAttribute("aria-expanded", String(open));
+    favoritesSection.classList.toggle("open", open);
+    if (open) loadFavorites(); // pick up edits to songs.json
+  });
+
+  function renderFavorites() {
+    favoriteChips.replaceChildren(...favoriteCategories.map((category, index) => {
+      const chip = el("button", `favorite-chip${index === selectedCategory ? " active" : ""}`,
+        `${category.emoji ? category.emoji + " " : ""}${category.name}`);
+      chip.type = "button";
+      chip.setAttribute("role", "tab");
+      chip.setAttribute("aria-selected", String(index === selectedCategory));
+      chip.addEventListener("click", () => {
+        selectedCategory = index;
+        renderFavorites();
+      });
+      return chip;
+    }));
+    const category = favoriteCategories[selectedCategory];
+    favoriteSongs.replaceChildren(...(category ? category.songs : []).map((song) => {
+      const button = el("button", "favorite-song");
+      button.type = "button";
+      button.append(el("span", "favorite-title", song.title), el("span", "favorite-artist", song.artist));
+      button.addEventListener("click", () => pickFavorite(song));
+      return button;
+    }));
+  }
+
+  /** Show the saved video if the song has one; otherwise search for its karaoke versions. */
+  function pickFavorite(song) {
+    if (song.video_id) {
+      resultsSection.classList.remove("d-none");
+      showSearchMessage("", "");
+      renderResults([{
+        video_id: song.video_id,
+        title: song.artist ? `${song.title} – ${song.artist}` : song.title,
+        channel: "Party favorites",
+        thumbnail: `https://i.ytimg.com/vi/${song.video_id}/mqdefault.jpg`,
+        duration: null,
+      }]);
+    } else {
+      searchInput.value = song.artist ? `${song.artist} ${song.title}` : song.title;
+      searchForm.requestSubmit();
+    }
+    resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  loadFavorites();
+
   function renderResults(results) {
     const cards = results.map((result) => {
       const col = el("div", "col-12 col-md-6");

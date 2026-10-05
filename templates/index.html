@@ -42,6 +42,18 @@
     </form>
   </section>
 
+  <!-- Party favorites from songs.json -->
+  <section class="k-card mb-3 d-none" id="favoritesSection">
+    <button type="button" class="favorites-toggle" id="favoritesToggle" aria-expanded="false" aria-controls="favoritesBody">
+      <span>💡 Need ideas? <strong>Party favorites</strong></span>
+      <span class="favorites-caret" aria-hidden="true">▾</span>
+    </button>
+    <div id="favoritesBody" class="d-none">
+      <div class="favorite-chips" id="favoriteChips" role="tablist"></div>
+      <div class="favorite-songs" id="favoriteSongs"></div>
+    </div>
+  </section>
+
   <!-- Search results -->
   <section id="resultsSection" class="mb-3 d-none" aria-labelledby="resultsHeading">
     <h2 class="section-label px-1" id="resultsHeading">Search Results</h2>
