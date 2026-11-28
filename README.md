@@ -21,7 +21,7 @@ This is what a karaoke night looks like once the app is running. To install and 
 
 ### Step 1: Open the host screen on the TV
 
-Open `http://localhost:8000/host` on the laptop that's connected to the TV or projector. Click **▶ START KARAOKE** once, because browsers only play video with sound after a click. Then press **Fullscreen**.
+Open `http://localhost:8000/host` on the laptop that's connected to the TV or projector. In HTTPS mode, open `https://localhost:8000/host` instead and click **Advanced → Proceed** past the browser warning the first time (see the tip in Step 2). Click **▶ START KARAOKE** once, because browsers only play video with sound after a click. Then press **Fullscreen**.
 
 The **QR code** in the top-right corner is how guests join. Leave it on screen.
 
@@ -30,6 +30,13 @@ The **QR code** in the top-right corner is how guests join. Leave it on screen.
 ### Step 2: Guests scan the QR code and pick a song
 
 Each guest scans the QR code with their phone camera. They don't need an app or an account.
+
+> [!TIP]
+> **Browser warning the first time.** If you started the server in HTTPS mode (needed for the phone mic, [section 16](#16-singing-into-a-phone-microphone-optional)), every browser shows a warning like *"Your connection is not private"* the first time it opens the page. This is expected and safe: the app uses its own certificate, made on your laptop, instead of one from a public authority. Just continue:
+> - **Chrome / Android:** tap **Advanced → Proceed to 192.168.x.x (unsafe)**
+> - **Safari / iPhone:** tap **Show Details → visit this website → Visit Website**
+>
+> Each phone only has to do this once. In plain `http://` mode there's no warning.
 
 <table>
   <tr>
