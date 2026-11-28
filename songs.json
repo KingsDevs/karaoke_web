@@ -17,7 +17,17 @@
         { "title": "Shut Up and Dance", "artist": "Walk the Moon" },
         { "title": "September", "artist": "Earth, Wind & Fire" },
         { "title": "Wannabe", "artist": "Spice Girls" },
-        { "title": "Livin' on a Prayer", "artist": "Bon Jovi" }
+        { "title": "Livin' on a Prayer", "artist": "Bon Jovi" },
+        { "title": "Treasure", "artist": "Bruno Mars" },
+        { "title": "24K Magic", "artist": "Bruno Mars" },
+        { "title": "Party in the U.S.A.", "artist": "Miley Cyrus" },
+        { "title": "Call Me Maybe", "artist": "Carly Rae Jepsen" },
+        { "title": "Firework", "artist": "Katy Perry" },
+        { "title": "Shake It Off", "artist": "Taylor Swift" },
+        { "title": "Price Tag", "artist": "Jessie J" },
+        { "title": "Man! I Feel Like a Woman!", "artist": "Shania Twain" },
+        { "title": "Walking on Sunshine", "artist": "Katrina & The Waves" },
+        { "title": "Girls Just Want to Have Fun", "artist": "Cyndi Lauper" }
       ]
     },
     {
@@ -56,7 +66,24 @@
         { "title": "Mr. Brightside", "artist": "The Killers" },
         { "title": "Bye Bye Bye", "artist": "NSYNC" },
         { "title": "Complicated", "artist": "Avril Lavigne" },
-        { "title": "Umbrella", "artist": "Rihanna" }
+        { "title": "Umbrella", "artist": "Rihanna" },
+        { "title": "Iris", "artist": "Goo Goo Dolls" },
+        { "title": "The Reason", "artist": "Hoobastank" },
+        { "title": "Wherever You Will Go", "artist": "The Calling" },
+        { "title": "Here Without You", "artist": "3 Doors Down" },
+        { "title": "Zombie", "artist": "The Cranberries" },
+        { "title": "Torn", "artist": "Natalie Imbruglia" },
+        { "title": "Kiss Me", "artist": "Sixpence None the Richer" },
+        { "title": "Truly Madly Deeply", "artist": "Savage Garden" },
+        { "title": "Oops!... I Did It Again", "artist": "Britney Spears" },
+        { "title": "Everybody (Backstreet's Back)", "artist": "Backstreet Boys" },
+        { "title": "A Thousand Miles", "artist": "Vanessa Carlton" },
+        { "title": "Since U Been Gone", "artist": "Kelly Clarkson" },
+        { "title": "Because of You", "artist": "Kelly Clarkson" },
+        { "title": "Sk8er Boi", "artist": "Avril Lavigne" },
+        { "title": "I'm with You", "artist": "Avril Lavigne" },
+        { "title": "Bleeding Love", "artist": "Leona Lewis" },
+        { "title": "No One", "artist": "Alicia Keys" }
       ]
     },
     {
@@ -96,7 +123,28 @@
         { "title": "Kilometro", "artist": "Sarah Geronimo" },
         { "title": "Muling Ibalik", "artist": "Callalily" },
         { "title": "Buwan", "artist": "Juan Karlos" },
-        { "title": "Bakit Ngayon Ka Lang", "artist": "Ogie Alcasid" }
+        { "title": "Bakit Ngayon Ka Lang", "artist": "Ogie Alcasid" },
+        { "title": "Halik", "artist": "Aegis" },
+        { "title": "Luha", "artist": "Aegis" },
+        { "title": "Narda", "artist": "Kamikazee" },
+        { "title": "Harana", "artist": "Parokya ni Edgar" },
+        { "title": "214", "artist": "Rivermaya" },
+        { "title": "With a Smile", "artist": "Eraserheads" },
+        { "title": "Magbalik", "artist": "Callalily" },
+        { "title": "Jopay", "artist": "Mayonnaise" },
+        { "title": "Migraine", "artist": "Moonstar88" },
+        { "title": "Beer", "artist": "The Itchyworms" },
+        { "title": "Sandalan", "artist": "6cyclemind" },
+        { "title": "Noypi", "artist": "Bamboo" },
+        { "title": "Dadalhin", "artist": "Regine Velasquez" },
+        { "title": "Sana Maulit Muli", "artist": "Gary Valenciano" },
+        { "title": "Kahit Kailan", "artist": "South Border" },
+        { "title": "Forevermore", "artist": "Side A" },
+        { "title": "Panalangin", "artist": "APO Hiking Society" },
+        { "title": "When I Met You", "artist": "APO Hiking Society" },
+        { "title": "Sumayaw, Sumunod", "artist": "The Boyfriends" },
+        { "title": "Anak", "artist": "Freddie Aguilar" },
+        { "title": "Salamat", "artist": "The Dawn" }
       ]
     }
   ]
