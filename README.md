@@ -168,6 +168,7 @@ karaoke_web/
 ├── https_cert.py        # creates a self-signed HTTPS certificate (phone mic)
 ├── songs.json           # "Party favorites" suggestions shown to guests (edit freely)
 ├── requirements.txt
+├── LICENSE              # PolyForm Noncommercial 1.0.0 (personal use, no selling)
 ├── .env.example         # copy to .env and add your key
 ├── certs/               # created by --https mode (not committed)
 ├── docs/screenshots/    # images used in this README
@@ -482,3 +483,20 @@ Only the phone that added the song can use the mic. When a guest adds a song, th
 - Simple per-IP rate limits apply: 10 searches per 30 seconds and 6 song additions per 30 seconds.
 - All user text is rendered with `textContent`, so it is never treated as HTML.
 - There is **no login**. Anyone on the network who knows the `/host` URL can use the host controls. That's fine for a home party, but don't expose this server to the internet.
+
+---
+
+## License
+
+This project is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). **It's free for personal, non-commercial use only.**
+
+- ✅ **Allowed:** using it for your own parties and at home, studying the code, changing it for yourself, and sharing it (including your changes) for free, as long as you include the `LICENSE` file and its `Required Notice` line. Schools, charities and other non-profit organizations can use it too.
+- ❌ **Not allowed without a commercial license:** selling it or any modified version, charging for it as a product or service (for example a paid karaoke rental or a hosted app), or using it to make money in any other way.
+
+### Commercial use
+
+Want to sell this, offer it as a paid service, or use it in a business? A **commercial license** is available for a **5% royalty on the revenue** (gross income, before costs) of any product or service that uses this software or a modified version of it.
+
+To set one up, [open a GitHub issue](https://github.com/KingsDevs/karaoke_web/issues) titled **"Commercial license request"** and briefly describe how you plan to use it. The terms are agreed in writing before you start. Using this software commercially without a signed commercial license isn't allowed.
+
+It includes [Bootstrap](https://getbootstrap.com/) 5.3.3, which is also MIT-licensed (its notice is at the top of the files in `static/`). YouTube videos and search results belong to their creators and are subject to YouTube's own terms (see [section 7](#7-get-a-youtube-data-api-v3-key)).
