@@ -8,6 +8,72 @@ A small karaoke app for your local Wi-Fi. One laptop runs the server and plays v
 
 It is built with Python, FastAPI, Jinja2 templates, plain HTML/CSS/JavaScript and Bootstrap served from this folder. It does not use Node.js, npm or any database.
 
+![The host screen during a song: the video with guests' emoji reactions, the singer's name, the QR code and the Up Next queue](docs/screenshots/host-playing.png)
+
+---
+
+## How to use it (quick tour)
+
+This is what a karaoke night looks like once the app is running. To install and start it, follow the setup steps from [section 1](#1-requirements) onwards.
+
+### Step 1: Open the host screen on the TV
+
+Open `http://localhost:8000/host` on the laptop that's connected to the TV or projector. Click **▶ START KARAOKE** once, because browsers only play video with sound after a click. Then press **Fullscreen**.
+
+The **QR code** in the top-right corner is how guests join. Leave it on screen.
+
+![The host screen before starting, with the START KARAOKE button and the QR code](docs/screenshots/host-start.png)
+
+### Step 2: Guests scan the QR code and pick a song
+
+Each guest scans the QR code with their phone camera. They don't need an app or an account.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/guest-home.png" width="240" alt="Guest page with name and search boxes"></td>
+    <td align="center" width="33%"><img src="docs/screenshots/guest-favorites.png" width="240" alt="Party favorites list grouped by category"></td>
+    <td align="center" width="33%"><img src="docs/screenshots/guest-search.png" width="240" alt="Search results with Add to Queue buttons"></td>
+  </tr>
+  <tr>
+    <td><b>1.</b> Type your name once. The phone remembers it.</td>
+    <td><b>2.</b> Not sure what to sing? Open <b>💡 Party favorites</b> and tap a song.</td>
+    <td><b>3.</b> Search for a song and tap <b>Add to Queue</b>. The app adds "karaoke" to your search for you.</td>
+  </tr>
+</table>
+
+Songs play in the order they were added. Every phone and the TV update live.
+
+### Step 3: Get ready, it's your turn
+
+Before each song, the TV counts down with the next singer's name so they have time to grab the mic. The singer's phone shows **🎤 It's your turn!** and an **I'm ready, start now** button that ends the countdown early. The host can also press **▶ Start now**.
+
+<table>
+  <tr>
+    <td width="68%"><img src="docs/screenshots/host-countdown.png" alt="TV countdown: Get ready, Sarah, 16 seconds"></td>
+    <td width="32%" align="center"><img src="docs/screenshots/guest-your-turn.png" width="240" alt="Singer's phone: It's your turn!"></td>
+  </tr>
+</table>
+
+### Step 4: Sing, cheer and manage the queue
+
+While a song plays, everyone gets a **reaction bar** (👏 🔥 😂 ❤️ 🎉) at the bottom of their phone. Reactions float over the video on the TV with the sender's name, as in the screenshot at the top of this page.
+
+<table>
+  <tr>
+    <td width="32%" align="center"><img src="docs/screenshots/guest-queue.png" width="240" alt="Guest's queue with a 'You' badge and Remove button"></td>
+    <td>
+      <b>Guests</b> see their own songs marked <b>You</b>. They can <b>Remove</b> a song that hasn't started yet, or <b>⏭ Skip my song</b> while it plays, for example if they picked the wrong version.<br><br>
+      <b>The host</b> can move any song <b>↑ / ↓</b>, remove it with <b>✕</b>, <b>Skip</b> the current song, or <b>Clear Queue</b>. The break between songs (Off to 20 s) is set at the bottom of the Up Next panel.
+    </td>
+  </tr>
+</table>
+
+### Step 5 (optional): Add a microphone and effects
+
+Plug a USB or wired mic into the host laptop and turn on **Wired mic** ([section 15](#15-wired-mic-on-the-host-computer-optional)). You can also let the singer use their phone as a mic ([section 16](#16-singing-into-a-phone-microphone-optional)). **🎛 Effects** opens presets (Natural, Karaoke, Hall, Stadium) and echo, reverb, bass and treble controls.
+
+![The Mics & effects panel next to the countdown](docs/screenshots/host-effects.png)
+
 ---
 
 ## 1. Requirements
@@ -49,6 +115,8 @@ pip install -r requirements.txt
 
 This installs `fastapi`, `uvicorn[standard]`, `jinja2`, `python-multipart`, `httpx`, `python-dotenv`, `qrcode`, `pillow` and `cryptography`. `cryptography` is only used to create the HTTPS certificate for the phone-mic feature.
 
+The versions are pinned to the ones the app was tested with, on Python 3.10, so a future release of a library can't break your install. To try newer versions, run `pip install -U <package>`. If something breaks, `pip install -r requirements.txt` puts the tested versions back.
+
 ## 5. Bootstrap (already included)
 
 Bootstrap 5.3.3 is already in the project, so the app never loads it from a CDN:
@@ -85,6 +153,7 @@ karaoke_web/
 ├── requirements.txt
 ├── .env.example         # copy to .env and add your key
 ├── certs/               # created by --https mode (not committed)
+├── docs/screenshots/    # images used in this README
 ├── templates/
 │   ├── base.html
 │   ├── index.html       # guest page  (/)
@@ -104,6 +173,8 @@ karaoke_web/
 5. Copy the key. Optionally click **Edit API key → API restrictions** and restrict it to *YouTube Data API v3*.
 
 **Quota:** the free daily quota is 10,000 units. Each search costs about 101 units, which is roughly 95–100 searches a day. Identical searches are cached for 10 minutes and don't use any quota.
+
+**Use your own key.** This project doesn't include an API key, and you shouldn't share yours. Anyone who runs the app needs their own key and has to follow the [YouTube API Services Terms of Service](https://developers.google.com/youtube/terms/api-services-terms-of-service). The app only uses the official API for search and the official YouTube embedded player for playback. It never downloads, saves or re-streams YouTube videos, so YouTube's normal playback rules (ads, region blocks, videos that only play on youtube.com) still apply.
 
 ## 8. Create `.env`
 
