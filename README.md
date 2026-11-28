@@ -82,6 +82,11 @@ While a song plays, everyone gets a **reaction bar** (👏 🔥 😂 ❤️ 🎉
 
 ### Step 5 (optional): Add a microphone and effects
 
+> [!IMPORTANT]
+> **For the best experience, use a real speaker with a real mic.** A karaoke speaker, PA or amplifier with its own microphone (wired or wireless) sounds best. The mic plugs straight into the speaker, so your voice comes out instantly with no delay, and the speaker's own echo and volume controls are made for singing. Connect the laptop's audio to the same speaker (an audio cable or HDMI is best; Bluetooth can put the music slightly out of sync with the lyrics). The app then just plays the music and shows the lyrics.
+>
+> The wired-mic and phone-mic features below are handy when you don't have that equipment. Because the voice goes through the computer, there's always some delay (very little with a wired mic, about 0.1–0.3 s with a phone mic), and feedback is more likely.
+
 Plug a USB or wired mic into the host laptop and turn on **Wired mic** ([section 15](#15-wired-mic-on-the-host-computer-optional)). You can also let the singer use their phone as a mic ([section 16](#16-singing-into-a-phone-microphone-optional)). **🎛 Effects** opens presets (Natural, Karaoke, Hall, Stadium) and echo, reverb, bass and treble controls.
 
 ![The Mics & effects panel next to the countdown](docs/screenshots/host-effects.png)
@@ -332,6 +337,8 @@ If the host page works on the laptop but phones can't open the guest page:
 There is **no database**. The queue, the current song and the requester names live only in the server's memory, so stopping or restarting the server starts a **brand-new, empty karaoke session**. This is intentional. Open pages reconnect on their own and show the new, empty queue.
 
 ## 15. Wired mic on the host computer (optional)
+
+> **Recommended instead:** a real speaker with its own mic plugged into it. It has no delay and sounds better. The wired-mic and phone-mic features (sections 15 and 16) are for when you don't have one. See [Step 5 of the quick tour](#step-5-optional-add-a-microphone-and-effects).
 
 You can plug a real microphone into the host laptop (a USB mic, or one on the mic/headset jack) and turn on **Wired mic** in the host sidebar. Its sound is mixed with the music and played through the same speakers.
 
