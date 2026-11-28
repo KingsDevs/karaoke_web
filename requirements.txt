@@ -5,5 +5,5 @@ python-multipart==0.0.32
 httpx==0.28.1
 python-dotenv==1.2.4
 qrcode==8.2
-pillow==12.3.0
+pillow==13.0.0
 cryptography==50.0.2
