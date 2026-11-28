@@ -13,6 +13,12 @@ So that both licenses can keep covering the whole project, **by submitting a pul
 
 If you don't agree, please open an issue to discuss your idea instead of sending code.
 
+The pull request template has a checkbox for this agreement. Please tick it.
+
+## Reporting bugs and ideas
+
+Use the [issue forms](https://github.com/KingsDevs/karaoke_web/issues/new/choose): **Bug report**, **Feature idea** or **Commercial license request**. Report security problems [privately](https://github.com/KingsDevs/karaoke_web/security/advisories/new), not in a public issue.
+
 ## Tips
 
 - Keep it simple: plain Python, HTML, CSS and JavaScript, with no build step, Node.js or database.

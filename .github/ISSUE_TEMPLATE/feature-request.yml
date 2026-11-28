@@ -1,0 +1,16 @@
+name: 💡 Feature idea
+description: Suggest something that would make karaoke night better.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's your idea?
+      description: What would you like the app to do, and when would it help at a party?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else? (optional)
+      description: Screenshots, examples from other apps, or how you work around it today.

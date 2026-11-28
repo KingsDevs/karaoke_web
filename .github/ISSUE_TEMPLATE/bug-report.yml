@@ -1,0 +1,62 @@
+name: 🐞 Bug report
+description: Something isn't working as described in the README.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the README's troubleshooting sections first (firewall, HTTPS warning, videos that only play on YouTube).
+
+        🔑 **Never paste your YouTube API key or your `.env` file here.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the server with ...
+        2. On the guest phone, ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Host screen (/host)
+        - Guest page on a phone (/)
+        - Phone mic
+        - Wired mic
+        - Starting the server
+    validations:
+      required: true
+  - type: input
+    id: devices
+    attributes:
+      label: Devices and browsers
+      placeholder: "e.g. Host: Windows 11 + Chrome 131. Guest: iPhone 15 + Safari"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How did you start the server?
+      options:
+        - uvicorn main:app --host 0.0.0.0 --port 8000 (HTTP)
+        - python main.py (HTTP)
+        - python main.py --https / HTTPS=true
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log or browser console errors (optional)
+      description: Paste any errors from the terminal or the browser's developer console. Remove anything private first.
+      render: text
