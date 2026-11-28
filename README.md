@@ -169,6 +169,7 @@ karaoke_web/
 ├── songs.json           # "Party favorites" suggestions shown to guests (edit freely)
 ├── requirements.txt
 ├── LICENSE              # PolyForm Noncommercial 1.0.0 (personal use, no selling)
+├── CONTRIBUTING.md      # rules for pull requests
 ├── .env.example         # copy to .env and add your key
 ├── certs/               # created by --https mode (not committed)
 ├── docs/screenshots/    # images used in this README
@@ -498,5 +499,9 @@ This project is released under the [PolyForm Noncommercial License 1.0.0](LICENS
 Want to sell this, offer it as a paid service, or use it in a business? A **commercial license** is available for a **5% royalty on the revenue** (gross income, before costs) of any product or service that uses this software or a modified version of it.
 
 To set one up, [open a GitHub issue](https://github.com/KingsDevs/karaoke_web/issues) titled **"Commercial license request"** and briefly describe how you plan to use it. The terms are agreed in writing before you start. Using this software commercially without a signed commercial license isn't allowed.
+
+### Contributing
+
+Bug reports, ideas and pull requests are welcome. **By submitting a pull request, you agree that your contribution may be licensed under both the PolyForm Noncommercial License and the commercial license**, and you confirm that the code is your own work and you have the right to submit it. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 It includes [Bootstrap](https://getbootstrap.com/) 5.3.3, which is also MIT-licensed (its notice is at the top of the files in `static/`). YouTube videos and search results belong to their creators and are subject to YouTube's own terms (see [section 7](#7-get-a-youtube-data-api-v3-key)).
