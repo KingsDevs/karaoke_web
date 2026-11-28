@@ -8,6 +8,9 @@ A small karaoke app for your local Wi-Fi. One laptop runs the server and plays v
 
 It is built with Python, FastAPI, Jinja2 templates, plain HTML/CSS/JavaScript and Bootstrap served from this folder. It does not use Node.js, npm or any database.
 
+> [!NOTE]
+> **Not every YouTube video can be played.** The app plays videos through YouTube's official embedded player, so it can only play videos whose creators allow embedding on other websites. Many official music videos and some karaoke channels turn embedding off, often because of record-label rules. Those videos only play on youtube.com. The app hides or refuses them when it can, and asks guests to pick another version. There are usually plenty of karaoke versions that do work. See [section 13](#13-youtube-autoplay-limitations) for details.
+
 ![The host screen during a song: the video with guests' emoji reactions, the singer's name, the QR code and the Up Next queue](docs/screenshots/host-playing.png)
 
 ---
@@ -42,6 +45,8 @@ Each guest scans the QR code with their phone camera. They don't need an app or 
 </table>
 
 Songs play in the order they were added. Every phone and the TV update live.
+
+If a guest picks a video whose creator doesn't allow embedding, the button changes to **Only plays on YouTube** and the song isn't added. They can pick another version from the list.
 
 ### Step 3: Get ready, it's your turn
 
