@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 🔒 Report a security problem privately
+    url: https://github.com/KingsDevs/karaoke_web/security/advisories/new
+    about: Please don't post security issues publicly. Use a private report instead.
+  - name: 📖 Setup and troubleshooting guide
+    url: https://github.com/KingsDevs/karaoke_web#1-requirements
+    about: Most setup problems (firewall, HTTPS warning, blocked videos) are covered in the README.

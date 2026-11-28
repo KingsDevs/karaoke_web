@@ -498,7 +498,7 @@ This project is released under the [PolyForm Noncommercial License 1.0.0](LICENS
 
 Want to sell this, offer it as a paid service, or use it in a business? A **commercial license** is available for a **5% royalty on the revenue** (gross income, before costs) of any product or service that uses this software or a modified version of it.
 
-To set one up, [open a GitHub issue](https://github.com/KingsDevs/karaoke_web/issues) titled **"Commercial license request"** and briefly describe how you plan to use it. The terms are agreed in writing before you start. Using this software commercially without a signed commercial license isn't allowed.
+To set one up, fill in the [**Commercial license request** form](https://github.com/KingsDevs/karaoke_web/issues/new?template=commercial-license.yml), which opens a GitHub issue, and briefly describe how you plan to use it. The terms are agreed in writing before you start. Using this software commercially without a signed commercial license isn't allowed.
 
 ### Contributing
 

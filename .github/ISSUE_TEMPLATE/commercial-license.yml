@@ -1,0 +1,52 @@
+name: 💼 Commercial license request
+description: Ask for a paid license to sell this software or use it in a business (5% royalty on revenue).
+title: "Commercial license request: "
+labels: ["commercial-license"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your interest! This project is free for **personal, non-commercial use** under the
+        [PolyForm Noncommercial License](https://github.com/KingsDevs/karaoke_web/blob/main/LICENSE). To sell it, offer it as a paid service,
+        or use it in a business, you need a **commercial license**: a **5% royalty on the revenue**
+        (gross income, before costs) of any product or service that uses this software or a modified version.
+
+        ⚠️ **Issues are public.** Don't put confidential details here. Once we've talked, we can continue privately.
+  - type: input
+    id: who
+    attributes:
+      label: Who is asking?
+      description: Your name or your business's name.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: How do you plan to use it?
+      description: For example a karaoke rental service, a bar or venue, a hosted app, or a product you sell. Mention any changes you plan to make.
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: How will you make money with it?
+      options:
+        - Selling the software or a modified version
+        - A paid service that uses it (rental, events, hosting…)
+        - Using it inside a business (bar, venue, restaurant…)
+        - Something else (explain above)
+    validations:
+      required: true
+  - type: input
+    id: start
+    attributes:
+      label: When do you plan to start?
+    validations:
+      required: false
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Agreement
+      options:
+        - label: I understand that commercial use is only allowed after a commercial license is agreed in writing.
+          required: true
