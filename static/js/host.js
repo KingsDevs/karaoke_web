@@ -38,6 +38,9 @@
   let player = null;
   let playerReady = false;
   let started = false; // true after the host clicks START KARAOKE
+  // /host?autostart=1: start without the click. For kiosk browsers launched with
+  // --autoplay-policy=no-user-gesture-required (KingsOS); other browsers still need the click.
+  const autostart = new URLSearchParams(location.search).get("autostart") === "1";
   let loadedSongId = null; // queue item ID currently loaded in the player
   let endedReportedFor = null; // avoid reporting the same song twice
   let errorHandledFor = null;
@@ -64,6 +67,7 @@
           startButton.textContent = "▶ START KARAOKE";
           applyMusicVolume();
           syncPlayer();
+          if (autostart && !started) startKaraoke();
         },
         onStateChange: onPlayerStateChange,
         onError: onPlayerError,

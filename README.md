@@ -323,6 +323,7 @@ If the host page works on the laptop but phones can't open the guest page:
 ## 13. YouTube autoplay limitations
 
 - Browsers block video with sound until the user has interacted with the page. That's why the host page starts with a **START KARAOKE** button. After that one click, later songs normally start automatically.
+- Kiosk setups can skip the button: open `/host?autostart=1` in a browser started with `--autoplay-policy=no-user-gesture-required` (Chromium), as KingsOS does. In a normal browser the button is still needed.
 - If a browser still blocks a video, the host screen shows a big **▶ Resume Playback** button instead of a frozen screen. Click it to continue.
 - **"Video unavailable – Watch on YouTube."** Some videos are only allowed to play on youtube.com, often because a record label owns the music. YouTube's search API doesn't say which ones, so the app guards against this in three layers:
   1. **Search filtering (server).** Results that YouTube's own data marks as non-embeddable, private, age-restricted, or blocked in your country (set `YOUTUBE_REGION`) are left out.
